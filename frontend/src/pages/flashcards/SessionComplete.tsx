@@ -9,10 +9,13 @@ import { flashcardsApi, ApiError } from '@/services/api'
 import { queryKeys } from '@/lib/constants'
 import { cn, getScoreColor } from '@/lib/utils'
 import { ratingStyles } from '@/lib/studyColors'
+import { mixedStudyPath } from '@/lib/studyTarget'
 
 interface LocationState {
   deckId?: number
   deckTitle?: string
+  // Where "Study More" leads (also set for mixed sessions)
+  studyPath?: string
   // Full offline summary: StudySession passes these when no server session
   // exists (offline mode), so the screen renders without a backend call
   cardsReviewed?: number
@@ -110,6 +113,11 @@ export default function SessionComplete() {
   }
 
   const deckTitle = state?.deckTitle ?? deck?.title ?? 'Study Session'
+  const studyMorePath = deckId !== null
+    ? `/flashcards/${deckId}/study`
+    : session?.deck_ids
+      ? mixedStudyPath(session.deck_ids)
+      : state?.studyPath
   const cardsReviewed = session?.cards_reviewed ?? state?.cardsReviewed ?? 0
   const stats = session
     ? {
@@ -213,9 +221,9 @@ export default function SessionComplete() {
 
         {/* Actions */}
         <div className="flex flex-col gap-3 pt-2">
-          {deckId !== null && (
+          {studyMorePath && (
             <Button asChild size="lg">
-              <Link to={`/flashcards/${deckId}/study`}>
+              <Link to={studyMorePath}>
                 <RotateCcw className="h-4 w-4 mr-2" />
                 Study More
               </Link>

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, CloudOff, History, Loader2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, CloudOff, History, Layers, Loader2 } from 'lucide-react'
 import { Progress } from '@/components/ui/progress'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/EmptyState'
@@ -10,6 +10,7 @@ import { flashcardsApi } from '@/services/api'
 import { cn, parseApiDate } from '@/lib/utils'
 import { incompleteSessionQueryOptions, queryKeys, studyQueueQueryOptions } from '@/lib/constants'
 import { ratingStyles } from '@/lib/studyColors'
+import { parseStudyTarget, studyTargetApi, studyTargetKey, studyTargetPath } from '@/lib/studyTarget'
 import {
   cacheStudyQueue,
   getCachedStudyQueue,
@@ -60,7 +61,15 @@ export function ratingStatsKey(rating: 1 | 2 | 3 | 4): keyof SessionStats {
 const nowMs = (): number => Date.now()
 
 export default function StudySession() {
-  const { deckId } = useParams<{ deckId: string }>()
+  const { deckId: deckIdParam } = useParams<{ deckId: string }>()
+  const [searchParams] = useSearchParams()
+  // One deck (/flashcards/:deckId/study) or several mixed (/flashcards/study?decks=1,2)
+  const target = parseStudyTarget(deckIdParam, searchParams.get('decks'))
+  const targetKey = target ? studyTargetKey(target) : undefined
+  const deckId = target?.kind === 'deck' ? String(target.deckId) : undefined
+  const isMixed = target?.kind === 'mixed'
+  const backPath = deckId ? `/flashcards/${deckId}` : '/flashcards'
+  const backLabel = deckId ? 'Back to deck' : 'Back to decks'
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -124,16 +133,16 @@ export default function StudySession() {
   // P2.1: isLoading is exposed — a new session must never start while this
   // check is still loading (that race created ghost sessions and conflicting
   // resume prompts).
-  const cachedQueue = deckId ? getCachedStudyQueue(deckId) : null
+  const cachedQueue = targetKey ? getCachedStudyQueue(targetKey) : null
   const {
     data: incompleteSession,
     isLoading: sessionChecking,
     error: incompleteSessionError,
   } = useQuery({
     ...incompleteSessionQueryOptions,
-    queryKey: queryKeys.incompleteSession(deckId),
-    queryFn: () => flashcardsApi.getIncompleteSession(parseInt(deckId!)),
-    enabled: !!deckId,
+    queryKey: queryKeys.incompleteSession(targetKey),
+    queryFn: () => studyTargetApi.incompleteSession(target!),
+    enabled: !!target,
   })
 
   // P2.1: StrictMode guards — the decision effect and the render-time state
@@ -148,7 +157,7 @@ export default function StudySession() {
   // P2.2 immutability). mutate is referentially stable in TanStack Query v5,
   // so the destructured function is the dependency the decision effect needs.
   const startSessionMutation = useMutation({
-    mutationFn: () => flashcardsApi.startSession(parseInt(deckId!)),
+    mutationFn: () => studyTargetApi.startSession(target!),
     onSuccess: (session) => {
       setSessionId(session.id)
     },
@@ -225,15 +234,15 @@ export default function StudySession() {
     error,
   } = useQuery({
     ...studyQueueQueryOptions,
-    queryKey: queryKeys.studyQueue(deckId, sessionId),
-    queryFn: () => flashcardsApi.getStudyQueue(parseInt(deckId!), sessionId || undefined),
-    enabled: !!deckId && !!sessionId,
+    queryKey: queryKeys.studyQueue(targetKey, sessionId),
+    queryFn: () => studyTargetApi.studyQueue(target!, sessionId || undefined),
+    enabled: !!target && !!sessionId,
   })
 
   // P6.4: cache queue / offline fallback
   useEffect(() => {
-    if (studyQueue) cacheStudyQueue(deckId!, studyQueue)
-  }, [studyQueue, deckId])
+    if (studyQueue && targetKey) cacheStudyQueue(targetKey, studyQueue)
+  }, [studyQueue, targetKey])
 
   // A failed queue load with a cached copy, or a fresh offline launch with a
   // failed session check, can both use the cached queue.
@@ -252,6 +261,18 @@ export default function StudySession() {
     queryFn: () => flashcardsApi.getDeck(parseInt(deckId!)),
     enabled: !!deckId,
   })
+  // Mixed session: the title lists the selected decks
+  const { data: allDecks } = useQuery({
+    queryKey: queryKeys.flashcardDecks,
+    queryFn: flashcardsApi.listDecks,
+    enabled: isMixed,
+  })
+  const sessionTitle = target?.kind === 'mixed'
+    ? allDecks
+        ?.filter((d) => target.deckIds.includes(d.id))
+        .map((d) => d.title)
+        .join(' + ') || 'Mixed session'
+    : deck?.title || 'Study Session'
 
   // Submit review mutation
   const reviewMutation = useMutation({
@@ -277,7 +298,10 @@ export default function StudySession() {
       // P3.2: after a session ends, the deck's due counts and the global
       // stats must be fresh — the session end is the single moment where
       // these views change, so invalidate here instead of on every rating
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deckId) })
+      const studiedDeckIds = target?.kind === 'mixed' ? target.deckIds : [deckId]
+      for (const id of studiedDeckIds) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(id) })
+      }
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardStats })
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
       // P4.2: the streak widget counts completed sessions
@@ -431,8 +455,9 @@ export default function StudySession() {
           : '/flashcards/session-complete',
         {
           state: {
-            deckId: parseInt(deckId!),
-            deckTitle: deck?.title || 'Study Session',
+            deckId: deckId ? parseInt(deckId) : undefined,
+            deckTitle: sessionTitle,
+            studyPath: target ? studyTargetPath(target) : undefined,
             cardsReviewed: effectiveQueue.cards.length,
             stats: {
               ...sessionStats,
@@ -472,7 +497,7 @@ export default function StudySession() {
         return
       }
     }
-    navigate(`/flashcards/${deckId}`)
+    navigate(backPath)
   }
 
   // P6.4: replay offline-queued reviews when the connection is back
@@ -496,6 +521,26 @@ export default function StudySession() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   })
+
+  // The URL names no deck (or fewer than two for a mixed session)
+  if (!target) {
+    return (
+      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
+        <EmptyState
+          icon={Layers}
+          title="No decks selected"
+          description="Select at least two decks in the deck list to study them together."
+          className="border-0"
+          action={
+            <Button variant="outline" onClick={() => navigate('/flashcards')}>
+              <ArrowLeft className="h-4 w-4 mr-2" />
+              Back to decks
+            </Button>
+          }
+        />
+      </div>
+    )
+  }
 
   // Resume prompt
   if (showResumePrompt) {
@@ -550,11 +595,11 @@ export default function StudySession() {
         </div>
         <h2 className="text-xl font-semibold tracking-tight">Failed to load study session</h2>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          Go back to the deck and try again.
+          Go back and try again.
         </p>
-        <Button variant="outline" className="mt-6" onClick={() => navigate(`/flashcards/${deckId}`)}>
+        <Button variant="outline" className="mt-6" onClick={() => navigate(backPath)}>
           <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to deck
+          {backLabel}
         </Button>
       </div>
     )
@@ -569,9 +614,9 @@ export default function StudySession() {
           description="No cards are due for review right now. Check back later."
           className="border-0"
           action={
-            <Button variant="outline" onClick={() => navigate(`/flashcards/${deckId}`)}>
+            <Button variant="outline" onClick={() => navigate(backPath)}>
               <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to deck
+              {backLabel}
             </Button>
           }
         />
@@ -598,7 +643,7 @@ export default function StudySession() {
           <kbd className="ml-2 hidden rounded border bg-muted px-1 font-mono text-[11px] font-normal sm:inline">Esc</kbd>
         </Button>
         <h1 className="max-w-[40vw] truncate text-sm font-medium sm:max-w-xs">
-          {deck?.title || 'Study Session'}
+          {sessionTitle}
         </h1>
 
         <div className="justify-self-end flex items-center gap-3 pr-2 text-sm text-muted-foreground">
@@ -634,7 +679,7 @@ export default function StudySession() {
             <Button size="sm" onClick={() => { setExitFailed(false); handleExit() }}>
               Try again
             </Button>
-            <Button size="sm" variant="outline" onClick={() => navigate(`/flashcards/${deckId}`)}>
+            <Button size="sm" variant="outline" onClick={() => navigate(backPath)}>
               Exit anyway
             </Button>
           </div>
@@ -675,6 +720,13 @@ export default function StudySession() {
                 : 'opacity-100 translate-x-0 scale-100'
             )}
           >
+            {/* Mixed session: which deck this card belongs to */}
+            {card.deck_title && (
+              <p className="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
+                <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{card.deck_title}</span>
+              </p>
+            )}
             <FlashcardStudy
               key={card.id}
               card={card}

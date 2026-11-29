@@ -118,6 +118,8 @@ class FlashcardStudyResponse(BaseModel):
     front: str
     back: str
     state: str
+    # Mixed sessions: which deck the card comes from
+    deck_title: str | None = None
 
 
 # ============== Review Schemas ==============
@@ -148,7 +150,9 @@ class ReviewResponse(BaseModel):
 class StudySessionCreate(BaseModel):
     """Schema for starting a study session."""
 
-    deck_id: int | None = None  # Null for all decks
+    deck_id: int | None = None
+    # Mixed session across several decks (deck_id stays null)
+    deck_ids: list[int] | None = Field(None, min_length=2, max_length=50)
 
 
 class StudySessionResponse(BaseModel):
@@ -156,6 +160,7 @@ class StudySessionResponse(BaseModel):
 
     id: int
     deck_id: int | None = None
+    deck_ids: list[int] | None = None
     started_at: datetime
     completed_at: datetime | None = None
     cards_reviewed: int
@@ -320,6 +325,6 @@ class StreakResponse(BaseModel):
 class StudyQueueResponse(BaseModel):
     """Response containing cards to study."""
 
-    deck_id: int
+    deck_id: int | None  # None for a mixed session
     total_cards: int
     cards: list[FlashcardStudyResponse]

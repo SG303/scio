@@ -359,6 +359,15 @@ export const testsApi = {
 }
 
 // Flashcards
+type IncompleteSessionInfo = {
+  has_incomplete_session: boolean
+  session_id?: number
+  cards_studied_count?: number
+  started_at?: string
+}
+
+const deckIdsQuery = (deckIds: number[]) => deckIds.map((id) => `deck_ids=${id}`).join('&')
+
 export const flashcardsApi = {
   // Decks
   listDecks: () =>
@@ -470,15 +479,22 @@ export const flashcardsApi = {
     ),
   
   getIncompleteSession: (deckId: number) =>
-    fetchApi<{ has_incomplete_session: boolean; session_id?: number; cards_studied_count?: number; started_at?: string }>(
-      `/flashcards/decks/${deckId}/incomplete-session`
+    fetchApi<IncompleteSessionInfo>(`/flashcards/decks/${deckId}/incomplete-session`),
+
+  // Mixed study session across several decks
+  getMixedStudyQueue: (deckIds: number[], sessionId?: number) =>
+    fetchApi<StudyQueueResponse>(
+      `/flashcards/study?${deckIdsQuery(deckIds)}${sessionId ? `&session_id=${sessionId}` : ''}`
     ),
+
+  getMixedIncompleteSession: (deckIds: number[]) =>
+    fetchApi<IncompleteSessionInfo>(`/flashcards/incomplete-session?${deckIdsQuery(deckIds)}`),
   
   // Sessions
-  startSession: (deckId?: number) =>
+  startSession: (deckId?: number, deckIds?: number[]) =>
     fetchApi<StudySession>('/flashcards/sessions', {
       method: 'POST',
-      body: JSON.stringify({ deck_id: deckId }),
+      body: JSON.stringify({ deck_id: deckId, deck_ids: deckIds }),
     }),
   
   completeSession: (sessionId: number, totalTimeMs: number) =>

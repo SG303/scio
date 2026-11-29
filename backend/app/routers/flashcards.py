@@ -73,8 +73,10 @@ from app.services.spaced_repetition import (
     get_deck_stats,
     get_global_stats,
     get_incomplete_session,
+    get_mixed_study_queue,
     get_streak_stats,
     get_study_queue,
+    new_cards_introduced_today,
 )
 from app.services.subject_materials import ensure_subject_exists, existing_subject_fronts
 
@@ -107,7 +109,6 @@ async def get_deck_stats_map(db: AsyncSession, decks: list[FlashcardDeck]) -> di
         return {}
 
     now = utc_now()
-    today = now.date()
     deck_ids = [deck.id for deck in decks]
 
     # Card counts by deck and state — one query covers total/new/learning/review
@@ -150,20 +151,7 @@ async def get_deck_stats_map(db: AsyncSession, decks: list[FlashcardDeck]) -> di
     mastered_by_deck = dict(result.all())
 
     # P4.3: new cards already introduced today (deck-wide), all decks at once
-    result = await db.execute(
-        select(
-            StudySession.deck_id,
-            func.sum(StudySession.new_cards_reviewed_today),
-        )
-        .where(
-            and_(
-                StudySession.deck_id.in_(deck_ids),
-                StudySession.study_date == today,
-            )
-        )
-        .group_by(StudySession.deck_id)
-    )
-    new_reviewed_by_deck = {deck_id: total or 0 for deck_id, total in result.all()}
+    new_reviewed_by_deck = await new_cards_introduced_today(db, deck_ids)
 
     stats_map = {}
     for deck in decks:
@@ -865,22 +853,10 @@ async def get_study_cards(
         if session:
             cards_studied_json = session.cards_studied_json
 
-    # P4.3: the daily new-card limit is deck-wide — sum the counters of all
-    # of today's sessions of this deck instead of using only the resumed
-    # session's own counter, so several sessions share one daily limit
-    today = utc_now().date()
-    result = await db.execute(
-        select(StudySession).where(
-            and_(
-                StudySession.deck_id == deck_id,
-                StudySession.study_date == today,
-            )
-        )
-    )
-    new_cards_reviewed_today = sum(
-        (s.new_cards_reviewed_today or 0) for s in result.scalars().all()
-    )
-    study_date = today if new_cards_reviewed_today > 0 else None
+    # P4.3: the daily new-card limit is deck-wide — counted over all of
+    # today's ratings of this deck (single-deck and mixed sessions alike)
+    new_cards_reviewed_today = (await new_cards_introduced_today(db, [deck_id])).get(deck_id, 0)
+    study_date = utc_now().date()
 
     cards = await get_study_queue(
         db,
@@ -909,8 +885,11 @@ async def get_incomplete_session_info(deck_id: int, db: AsyncSession = Depends(g
     Check if there's an incomplete session for this deck.
     Returns session info if found, null if not.
     """
-    session = await get_incomplete_session(db, deck_id)
+    return _incomplete_session_info(await get_incomplete_session(db, deck_id))
 
+
+def _incomplete_session_info(session: StudySession | None) -> dict:
+    """Resume-prompt payload for an incomplete session (or none)."""
     if not session:
         return {"has_incomplete_session": False}
 
@@ -928,6 +907,64 @@ async def get_incomplete_session_info(deck_id: int, db: AsyncSession = Depends(g
         "cards_studied_count": len(cards_studied),
         "started_at": session.started_at.isoformat(),
     }
+
+
+async def _load_mixed_decks(db: AsyncSession, deck_ids: list[int]) -> list[FlashcardDeck]:
+    """The decks of a mixed session, in the given order; 400/404 if invalid."""
+    unique_ids = sorted(set(deck_ids))
+    if len(unique_ids) < 2:
+        raise HTTPException(status_code=400, detail="Select at least two decks")
+    result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id.in_(unique_ids)))
+    decks = sorted(result.scalars().all(), key=lambda d: d.id)
+    if len(decks) != len(unique_ids):
+        raise HTTPException(status_code=404, detail="Deck not found")
+    return decks
+
+
+@router.get("/study", response_model=StudyQueueResponse)
+async def get_mixed_study_cards(
+    deck_ids: list[int] = Query(..., description="Decks to study together"),
+    session_id: int | None = Query(None, description="Optional session ID for resume"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get one mixed study queue across several decks."""
+    decks = await _load_mixed_decks(db, deck_ids)
+
+    cards_studied_json = None
+    if session_id is not None:
+        result = await db.execute(select(StudySession).where(StudySession.id == session_id))
+        session = result.scalar_one_or_none()
+        if session:
+            cards_studied_json = session.cards_studied_json
+
+    cards = await get_mixed_study_queue(db, decks, cards_studied_json)
+    titles = {deck.id: deck.title for deck in decks}
+
+    return StudyQueueResponse(
+        deck_id=None,
+        total_cards=len(cards),
+        cards=[
+            FlashcardStudyResponse(
+                id=c.id,
+                front=c.front,
+                back=c.back,
+                state=c.state,
+                deck_title=titles[c.deck_id],
+            )
+            for c in cards
+        ],
+    )
+
+
+@router.get("/incomplete-session")
+async def get_mixed_incomplete_session_info(
+    deck_ids: list[int] = Query(..., description="Decks of the mixed session"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Check if there's an incomplete mixed session for exactly these decks."""
+    decks = await _load_mixed_decks(db, deck_ids)
+    session = await get_incomplete_session(db, None, deck_ids=[d.id for d in decks])
+    return _incomplete_session_info(session)
 
 
 @router.post("/cards/{card_id}/review", response_model=ReviewResponse)
@@ -954,7 +991,9 @@ async def submit_review(
             raise HTTPException(status_code=404, detail="Study session not found")
         if session.completed_at:
             raise HTTPException(status_code=400, detail="Study session already completed")
-        if session.deck_id is not None and session.deck_id != card.deck_id:
+        if (session.deck_id is not None and session.deck_id != card.deck_id) or (
+            session.deck_ids is not None and card.deck_id not in session.deck_ids
+        ):
             raise HTTPException(
                 status_code=400, detail="Card does not belong to the study session deck"
             )
@@ -1033,7 +1072,17 @@ async def submit_review(
 
 @router.post("/sessions", response_model=StudySessionResponse)
 async def start_session(session_data: StudySessionCreate, db: AsyncSession = Depends(get_db)):
-    """Start a new study session."""
+    """Start a new study session (one deck, or several decks mixed)."""
+    if session_data.deck_ids is not None:
+        if session_data.deck_id is not None:
+            raise HTTPException(status_code=400, detail="Give either deck_id or deck_ids")
+        decks = await _load_mixed_decks(db, session_data.deck_ids)
+        session = StudySession(deck_ids=[d.id for d in decks])
+        db.add(session)
+        await db.commit()
+        await db.refresh(session)
+        return StudySessionResponse.model_validate(session)
+
     # Verify deck exists if specified
     if session_data.deck_id:
         result = await db.execute(

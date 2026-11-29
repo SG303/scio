@@ -15,7 +15,7 @@ Your AI Learning Hub. Upload study materials, generate practice tests, create fl
 - 📚 **Document Management** - Upload PDFs, DOCX, TXT, or paste text directly
 - 🤖 **Multiple AI Models** - Choose from GPT-6.1, Claude, Gemini and more via OpenRouter
 - 📝 **Practice Tests** - Generate customizable tests with AI-powered questions
-- 🎴 **Flashcards** - Create and study flashcards with spaced repetition
+- 🎴 **Flashcards** - Create and study flashcards with spaced repetition; tick several decks to study them together in one mixed session
 - 📁 **Subject Organization** - Organize your learning materials by subject
 - 📊 **Progress Tracking** - Track your learning progress and performance
 - 🌗 **Light/Dark Theme** - Follows your system setting by default, with a Sun/Moon toggle
@@ -235,10 +235,12 @@ scio/
 | `/api/flashcards/decks/{id}/incomplete-session` | GET | Check for a resumable study session |
 | `/api/flashcards/decks/{id}/export` | POST | Export a deck as Anki `.apkg` or CSV |
 | `/api/flashcards/decks/{id}/import` | POST | Import cards from CSV |
+| `/api/flashcards/study?deck_ids=1&deck_ids=2` | GET | Mixed study queue across several decks |
+| `/api/flashcards/incomplete-session?deck_ids=1&deck_ids=2` | GET | Check for a resumable mixed study session |
 | `/api/flashcards/create-and-generate` | POST | Create a deck and generate cards in one call |
 | `/api/flashcards/cards/{id}` | PUT, DELETE | Update / delete a card |
 | `/api/flashcards/cards/{id}/review` | POST | Submit an SM-2 review rating |
-| `/api/flashcards/sessions` | POST | Start a study session |
+| `/api/flashcards/sessions` | POST | Start a study session (`deck_id`, or `deck_ids` for a mixed session) |
 | `/api/flashcards/sessions/{id}` | GET | Get a study session |
 | `/api/flashcards/sessions/{id}/complete` | POST | Complete a study session |
 | `/api/flashcards/stats` | GET | Global flashcard statistics |
