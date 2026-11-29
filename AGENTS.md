@@ -154,9 +154,11 @@ the cross-origin protection, read the matching section of
   `python3 scripts/release.py prepare X.Y.Z`. Releases are prepared as
   `chore: release vX.Y.Z` and merged through a PR; pushing a tag triggers
   tests → GHCR image → GitHub release.
-- Tag and push only when publication has been requested. Never change
-  existing tags or published release artifacts, and never reset user data
-  automatically.
+- `cpm` or `yolo` on a user-visible change counts as a publication request:
+  after the change is merged, prepare and publish the next release (SemVer
+  bump chosen from `Unreleased`). Otherwise tag and push only on request.
+  Never change existing tags or published release artifacts, and never reset
+  user data automatically.
 
 ## Deviations from baseline
 
