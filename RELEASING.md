@@ -65,8 +65,9 @@ to app tests. CI does not replace the manual click test.
 
 ## Publish a release
 
-Proceed only when publication has been requested. Setting up this process
-or making a regular feature change alone does not authorize a release.
+Proceed only when publication has been requested; `cpm` or `yolo` on a
+user-visible change counts as such a request. Setting up this process or
+making a regular feature change alone does not authorize a release.
 
 1. Check out the merged release commit on `main`, ensure the working tree
    is clean, and validate metadata again. Example:
