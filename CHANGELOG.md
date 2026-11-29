@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.10.0] - 2026-11-29
+
 ### Added
 
 - Study several decks together: tick decks in the deck list and choose
