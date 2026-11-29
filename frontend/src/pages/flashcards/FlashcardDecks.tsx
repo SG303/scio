@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import { Plus, Layers, Trash2, BookOpen, FolderOpen } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Plus, Layers, Trash2, BookOpen, FolderOpen, Shuffle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { QueryState } from '@/components/QueryState'
 import { PageHeader, SectionHeader } from '@/components/PageHeader'
@@ -23,11 +23,15 @@ import { AssignSubjectDialog, SubjectBadge, type AssignTarget } from '@/componen
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { queryKeys } from '@/lib/constants'
+import { mixedStudyPath } from '@/lib/studyTarget'
 
 export default function FlashcardDecks() {
   const queryClient = useQueryClient()
   const [deletingDeckId, setDeletingDeckId] = useState<number | null>(null)
   const [assigning, setAssigning] = useState<AssignTarget | null>(null)
+  // Decks ticked for a mixed study session
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const navigate = useNavigate()
 
   const { data: decks = [], isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.flashcardDecks,
@@ -56,6 +60,18 @@ export default function FlashcardDecks() {
     if (deletingDeckId) {
       deleteMutation.mutate(deletingDeckId)
     }
+  }
+
+  const studiableDecks = decks.filter(deckIsStudiable)
+  // Only decks that still have something to study count as selected
+  const selectedDecks = studiableDecks.filter((d) => selectedIds.includes(d.id))
+  const canMix = studiableDecks.length >= 2
+  const selectedCardCount = selectedDecks.reduce((sum, d) => sum + deckStudyCount(d), 0)
+
+  const toggleSelected = (deckId: number) => {
+    setSelectedIds((ids) =>
+      ids.includes(deckId) ? ids.filter((id) => id !== deckId) : [...ids, deckId]
+    )
   }
 
   if (isLoading) {
@@ -98,7 +114,37 @@ export default function FlashcardDecks() {
         />
       ) : (
         <section className="space-y-3">
-          <SectionHeader title="Decks" meta={decks.length} />
+          <SectionHeader
+            title="Decks"
+            meta={decks.length}
+            action={
+              canMix && selectedDecks.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
+                    Clear
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={selectedDecks.length < 2}
+                    title={selectedDecks.length < 2 ? 'Tick at least one more deck' : undefined}
+                    onClick={() => navigate(mixedStudyPath(selectedDecks.map((d) => d.id)))}
+                  >
+                    <Shuffle className="h-4 w-4 mr-2" />
+                    {selectedDecks.length < 2 ? (
+                      'Tick one more deck'
+                    ) : (
+                      <>
+                        <span className="sm:hidden">Study together ({selectedCardCount})</span>
+                        <span className="hidden sm:inline">
+                          Study {selectedDecks.length} decks together ({selectedCardCount})
+                        </span>
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )
+            }
+          />
           <List>
             {decks.map((deck) => {
               const masteryPercent = deck.total_cards > 0
@@ -113,6 +159,24 @@ export default function FlashcardDecks() {
 
               return (
                 <ListRow key={deck.id} interactive>
+                  {canMix && (
+                    <label
+                      className={cn(
+                        'relative z-10 -m-2 flex shrink-0 items-center p-2',
+                        studiable ? 'cursor-pointer' : 'cursor-not-allowed opacity-40'
+                      )}
+                      title={studiable ? undefined : 'Nothing due in this deck'}
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-primary disabled:cursor-not-allowed"
+                        checked={studiable && selectedIds.includes(deck.id)}
+                        disabled={!studiable}
+                        onChange={() => toggleSelected(deck.id)}
+                        aria-label={`Study ${deck.title} together with other decks`}
+                      />
+                    </label>
+                  )}
                   <ListIcon>
                     <Layers />
                   </ListIcon>

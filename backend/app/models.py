@@ -286,6 +286,8 @@ class StudySession(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     deck_id = Column(Integer, ForeignKey("flashcard_decks.id"), nullable=True)  # Null = mixed decks
+    # Mixed session: the selected deck IDs (deck_id is then NULL)
+    deck_ids = Column(JSON, nullable=True)
 
     started_at = Column(DateTime, default=utc_now)
     completed_at = Column(DateTime, nullable=True)

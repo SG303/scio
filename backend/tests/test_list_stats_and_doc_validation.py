@@ -46,7 +46,7 @@ async def _build_decks_with_cards(db):
 
     Returns the deck list. The mixed deck has: 2 new, 1 learning (due),
     1 relearning (due), 1 review (due, not mastered), 1 review mastered,
-    and a session that already introduced 1 new card today.
+    and a review that already introduced 1 new card today.
     """
     now = utc_now()
     past = now - timedelta(minutes=30)
@@ -56,17 +56,22 @@ async def _build_decks_with_cards(db):
     db.add_all([deck_empty, deck_mixed])
     await db.flush()
 
+    # The learning card was introduced today (rated as a new card)
+    introduced = models.Flashcard(
+        deck_id=deck_mixed.id,
+        front="L",
+        back="B",
+        state="learning",
+        next_review_at=past,
+    )
+    db.add(introduced)
+    await db.flush()
+
     db.add_all(
         [
             models.Flashcard(deck_id=deck_mixed.id, front="N1", back="B", state="new"),
             models.Flashcard(deck_id=deck_mixed.id, front="N2", back="B", state="new"),
-            models.Flashcard(
-                deck_id=deck_mixed.id,
-                front="L",
-                back="B",
-                state="learning",
-                next_review_at=past,
-            ),
+            models.FlashcardReview(card_id=introduced.id, rating=3, state_before="new"),
             models.Flashcard(
                 deck_id=deck_mixed.id,
                 front="RL",
@@ -91,11 +96,6 @@ async def _build_decks_with_cards(db):
                 next_review_at=future,
                 interval_days=30,
                 easiness_factor=2.3,
-            ),
-            models.StudySession(
-                deck_id=deck_mixed.id,
-                new_cards_reviewed_today=1,
-                study_date=now.date(),
             ),
         ]
     )
@@ -352,26 +352,24 @@ async def test_new_cards_available_shrinks_only_by_the_daily_quota(
     deck = models.FlashcardDeck(title="Deck", new_cards_per_day=limit)
     db.add(deck)
     await db.flush()
+    # introduced today: learning, due in the future so they are not due reviews
+    introduced = [
+        models.Flashcard(
+            deck_id=deck.id,
+            front=f"L{i}",
+            back="B",
+            state="learning",
+            next_review_at=utc_now() + timedelta(days=1),
+        )
+        for i in range(introduced_today)
+    ]
     db.add_all(
         [models.Flashcard(deck_id=deck.id, front=f"N{i}", back="B", state="new") for i in range(8)]
-        # introduced today: learning, due in the future so they are not due reviews
-        + [
-            models.Flashcard(
-                deck_id=deck.id,
-                front=f"L{i}",
-                back="B",
-                state="learning",
-                next_review_at=utc_now() + timedelta(days=1),
-            )
-            for i in range(introduced_today)
-        ]
-        + [
-            models.StudySession(
-                deck_id=deck.id,
-                new_cards_reviewed_today=introduced_today,
-                study_date=utc_now().date(),
-            )
-        ]
+        + introduced
+    )
+    await db.flush()
+    db.add_all(
+        [models.FlashcardReview(card_id=c.id, rating=3, state_before="new") for c in introduced]
     )
     await db.commit()
 

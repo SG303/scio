@@ -6,6 +6,22 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Study several decks together: tick decks in the deck list and choose
+  "Study together". The cards of all decks are mixed in one session, each
+  card shows which deck it comes from, and the session can be resumed like a
+  single-deck session. Every deck keeps its own daily limit for new cards.
+
+### Fixed
+
+- Ratings given offline and synced later now count towards the daily limit
+  for new cards.
+
+### Upgrade notes
+
+- A startup migration adds the column `deck_ids` to `study_sessions`.
+
 ## [v0.9.0] - 2026-11-17
 
 ### Added

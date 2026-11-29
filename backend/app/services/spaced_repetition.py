@@ -18,7 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Flashcard, FlashcardDeck, StudySession
+from app.models import Flashcard, FlashcardDeck, FlashcardReview, StudySession
 
 # Learning steps in minutes (for new and relearning cards)
 LEARNING_STEPS = [1, 10]  # 1 minute, 10 minutes
@@ -360,7 +360,89 @@ def _build_interleaved_queue(
     return queue
 
 
-async def get_incomplete_session(db: AsyncSession, deck_id: int) -> StudySession | None:
+async def get_mixed_study_queue(
+    db: AsyncSession,
+    decks: list[FlashcardDeck],
+    cards_studied_json: str | None = None,
+) -> list[Flashcard]:
+    """
+    Build one study queue across several decks (mixed study session).
+
+    Each deck keeps its own rules: due cards are taken as in a single-deck
+    queue, new cards up to the deck's own remaining daily quota in the deck's
+    own new-card order. Reviews and new cards of all decks are then mixed
+    with the stable daily shuffle key (same order on reload and resume), and
+    learning cards are interleaved as usual.
+
+    Args:
+        db: Database session
+        decks: the selected decks
+        cards_studied_json: JSON array of card IDs already reviewed in this session
+
+    Returns:
+        List of Flashcard objects in study order
+    """
+    cards_studied = _parse_card_ids(cards_studied_json)
+    deck_ids = [deck.id for deck in decks]
+    now = utc_now()
+    today = now.date()
+
+    result = await db.execute(
+        select(Flashcard)
+        .where(
+            and_(
+                Flashcard.deck_id.in_(deck_ids),
+                Flashcard.state.in_(["review", "relearning", "learning"]),
+                Flashcard.next_review_at <= now,
+            )
+        )
+        .order_by(Flashcard.next_review_at.asc())
+    )
+    due_cards = [c for c in result.scalars().all() if c.id not in cards_studied]
+    learning_cards = [c for c in due_cards if c.state in ("learning", "relearning")]
+    review_cards = [c for c in due_cards if c.state == "review"]
+
+    # New cards of all decks in one query; the per-deck order and quota are
+    # applied in Python (the "random" order loads all new cards anyway)
+    introduced = await new_cards_introduced_today(db, deck_ids)
+    result = await db.execute(
+        select(Flashcard)
+        .where(and_(Flashcard.deck_id.in_(deck_ids), Flashcard.state == "new"))
+        .order_by(Flashcard.created_at.asc(), Flashcard.id.asc())
+    )
+    new_by_deck: dict[int, list[Flashcard]] = {}
+    for card in result.scalars().all():
+        new_by_deck.setdefault(card.deck_id, []).append(card)
+
+    new_cards: list[Flashcard] = []
+    for deck in decks:
+        quota = remaining_new_quota(
+            deck.new_cards_per_day, introduced.get(deck.id, 0), today, today
+        )
+        candidates = new_by_deck.get(deck.id, [])
+        if deck.new_card_order == "random":
+            candidates = sorted(candidates, key=lambda c: _daily_shuffle_key(c.id, today))
+        new_cards.extend(c for c in candidates[:quota] if c.id not in cards_studied)
+
+    def mix(cards: list[Flashcard]) -> list[Flashcard]:
+        return sorted(cards, key=lambda c: _daily_shuffle_key(c.id, today))
+
+    return _build_interleaved_queue(learning_cards, mix(review_cards), mix(new_cards))
+
+
+def _parse_card_ids(cards_studied_json: str | None) -> set[int]:
+    """Card IDs stored in a session's cards_studied_json (empty if invalid)."""
+    if not cards_studied_json:
+        return set()
+    try:
+        return set(json.loads(cards_studied_json))
+    except (json.JSONDecodeError, TypeError):
+        return set()
+
+
+async def get_incomplete_session(
+    db: AsyncSession, deck_id: int | None, deck_ids: list[int] | None = None
+) -> StudySession | None:
     """
     Get the most recent incomplete session for a deck from today.
 
@@ -371,7 +453,8 @@ async def get_incomplete_session(db: AsyncSession, deck_id: int) -> StudySession
 
     Args:
         db: Database session
-        deck_id: ID of the deck
+        deck_id: ID of the deck (ignored when deck_ids is given)
+        deck_ids: for a mixed session, the exact set of selected decks
 
     Returns:
         StudySession if an incomplete session with at least one rated card
@@ -380,20 +463,26 @@ async def get_incomplete_session(db: AsyncSession, deck_id: int) -> StudySession
     now = utc_now()
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-    result = await db.execute(
+    query = (
         select(StudySession)
         .where(
             and_(
-                StudySession.deck_id == deck_id,
+                StudySession.deck_id.is_(None)
+                if deck_ids is not None
+                else StudySession.deck_id == deck_id,
                 StudySession.completed_at.is_(None),
                 StudySession.started_at >= today_start,
             )
         )
         .order_by(StudySession.started_at.desc())
-        .limit(10)
     )
+    if deck_ids is None:
+        query = query.limit(10)
+    result = await db.execute(query)
 
     for session in result.scalars():
+        if deck_ids is not None and sorted(session.deck_ids or []) != sorted(deck_ids):
+            continue
         if _has_rated_cards(session):
             return session
 
@@ -423,7 +512,6 @@ async def get_deck_stats(db: AsyncSession, deck_id: int) -> dict:
         Dictionary with deck statistics
     """
     now = utc_now()
-    today = now.date()
 
     # Get deck
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == deck_id))
@@ -461,7 +549,7 @@ async def get_deck_stats(db: AsyncSession, deck_id: int) -> dict:
     # Cards due today including new cards up to the remaining daily quota
     # P4.3: subtract the new cards already introduced today (deck-wide), so
     # the number matches what a fresh study queue would actually deliver
-    new_reviewed_today = await get_deck_new_cards_today(db, deck_id, today)
+    new_reviewed_today = (await new_cards_introduced_today(db, [deck_id])).get(deck_id, 0)
     # Cards introduced today are already out of new_count: only the daily quota shrinks
     new_today = min(new_count, max(0, deck.new_cards_per_day - new_reviewed_today))
     due_today = due_count + new_today
@@ -525,16 +613,7 @@ async def get_global_stats(db: AsyncSession) -> dict:
     new_by_deck = dict(result.all())
 
     # P4.3: new cards already introduced today, all decks in one query
-    today = now.date()
-    result = await db.execute(
-        select(
-            StudySession.deck_id,
-            func.sum(StudySession.new_cards_reviewed_today),
-        )
-        .where(StudySession.study_date == today)
-        .group_by(StudySession.deck_id)
-    )
-    new_reviewed_by_deck = {deck_id: total or 0 for deck_id, total in result.all()}
+    new_reviewed_by_deck = await new_cards_introduced_today(db)
 
     total_new_available = 0
     for deck in decks:
@@ -562,29 +641,39 @@ async def get_global_stats(db: AsyncSession) -> dict:
 # ============== Streaks (P4.2) ==============
 
 
-async def get_deck_new_cards_today(db: AsyncSession, deck_id: int, today: date) -> int:
+async def new_cards_introduced_today(
+    db: AsyncSession, deck_ids: list[int] | None = None
+) -> dict[int, int]:
     """
-    P4.3: new cards already introduced today for a deck — summed over all
-    of the day's sessions, so the daily limit is deck-wide instead of
-    restarting with every session.
+    P4.3: new cards already introduced today, per deck. Counted from the
+    review log (a new card rated Hard or better), so single-deck sessions,
+    mixed sessions and offline-replayed ratings all share one daily limit
+    per deck.
 
     Args:
         db: Database session
-        deck_id: ID of the deck
-        today: the reference date
+        deck_ids: restrict to these decks (None = all decks)
 
     Returns:
-        Number of new cards introduced today for this deck
+        Mapping deck_id -> number of new cards introduced today
     """
-    result = await db.execute(
-        select(StudySession).where(
+    today_start = utc_now().replace(hour=0, minute=0, second=0, microsecond=0)
+    query = (
+        select(Flashcard.deck_id, func.count(func.distinct(FlashcardReview.card_id)))
+        .join(Flashcard, Flashcard.id == FlashcardReview.card_id)
+        .where(
             and_(
-                StudySession.deck_id == deck_id,
-                StudySession.study_date == today,
+                FlashcardReview.state_before == "new",
+                FlashcardReview.rating >= 2,
+                FlashcardReview.reviewed_at >= today_start,
             )
         )
+        .group_by(Flashcard.deck_id)
     )
-    return sum((s.new_cards_reviewed_today or 0) for s in result.scalars().all())
+    if deck_ids is not None:
+        query = query.where(Flashcard.deck_id.in_(deck_ids))
+    result = await db.execute(query)
+    return dict(result.all())
 
 
 def compute_streak(

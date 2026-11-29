@@ -24,6 +24,16 @@ AGENTS.md.
   TanStack Query pauses the rating request and resumes it once the connection
   is back, so the local queue is not used (behaviour unchanged, confirmed by a
   manual test).
+- **Mixed study sessions:** one session can cover several decks
+  (`StudySession.deck_ids`, `deck_id` stays NULL; route
+  `/flashcards/study?decks=1,2`). Decks are never merged: cards keep their
+  deck, so stats, subjects and generation dedupe stay per deck. Each deck's
+  daily new-card limit still applies; it is counted from the review log
+  (`new_cards_introduced_today`: new cards rated Hard or better today), so
+  single-deck sessions, mixed sessions and offline replays share one limit
+  per deck. The per-session counter `new_cards_reviewed_today` is still
+  written but no longer read. Resume matches only a session with exactly the
+  same deck set. The offline queue cache key is `mixed:<sorted ids>`.
 - **PWA (P6.4):** manifest and service worker via `vite-plugin-pwa`
   (autoUpdate). `/api/**` is never in the service worker cache
   (`navigateFallbackDenylist`): the API needs the server, offline API calls

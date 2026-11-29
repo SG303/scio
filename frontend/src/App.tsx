@@ -75,6 +75,7 @@ function App() {
             <Route path="/flashcards/create" element={<CreateFlashcards />} />
             <Route path="/flashcards/:deckId" element={<DeckDetail />} />
             <Route path="/flashcards/:deckId/study" element={<StudySession />} />
+            <Route path="/flashcards/study" element={<StudySession />} />
             <Route path="/flashcards/session-complete" element={<SessionComplete />} />
             {/* P3.2: catch-all for unknown URLs instead of a blank page */}
             <Route

@@ -233,11 +233,14 @@ export interface FlashcardStudy {
   front: string
   back: string
   state: string
+  // Mixed sessions: which deck the card comes from
+  deck_title?: string | null
 }
 
 export interface StudySession {
   id: number
   deck_id: number | null
+  deck_ids?: number[] | null
   started_at: string
   completed_at: string | null
   cards_reviewed: number
@@ -284,7 +287,7 @@ export interface StreakStats {
 }
 
 export interface StudyQueueResponse {
-  deck_id: number
+  deck_id: number | null
   total_cards: number
   cards: FlashcardStudy[]
 }
