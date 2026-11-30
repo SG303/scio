@@ -121,3 +121,41 @@ async def test_midnight_resets_quota_even_for_a_review_card(database, monkeypatc
             new_card.id, ReviewSubmit(rating=3), session_id=session.id, db=db
         )
         assert session.new_cards_reviewed_today == 1
+
+
+@pytest.mark.parametrize("rating", [1, 2, 3, 4])
+async def test_queue_previews_match_the_saved_review(database, monkeypatch, rating):
+    """The button preview shows exactly what the rating then stores."""
+    now = models.utc_now().replace(microsecond=0)
+    monkeypatch.setattr(flashcards, "utc_now", lambda: now)
+    async with database() as db:
+        deck = models.FlashcardDeck(title="Previews")
+        card = models.Flashcard(
+            deck=deck,
+            front="Q",
+            back="A",
+            state="review",
+            interval_days=10,
+            repetitions=3,
+            next_review_at=now - timedelta(days=5),
+            last_reviewed_at=now - timedelta(days=15),
+        )
+        db.add(card)
+        await db.commit()
+
+        queue = await flashcards.get_study_cards(deck.id, session_id=None, db=db)
+        preview = queue.cards[0].interval_previews[rating]
+        response = await flashcards.submit_review(
+            card.id, ReviewSubmit(rating=rating), session_id=None, db=db
+        )
+
+        assert response.new_state == preview.state
+        assert response.interval_days == preview.interval_days
+        assert response.next_review_at.replace(tzinfo=None) == preview.next_review_at.replace(
+            tzinfo=None
+        )
+        # Previews for the next rating start from the new state
+        assert set(response.interval_previews) == {1, 2, 3, 4}
+        if response.new_state == "relearning":
+            assert response.interval_previews[3].state == "review"
+            assert response.interval_previews[1].interval_minutes == 10

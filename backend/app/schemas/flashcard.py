@@ -152,6 +152,20 @@ class CardFollowUpResponse(BaseModel):
     material: ExplanationMaterial
 
 
+class IntervalPreview(BaseModel):
+    """What one rating would do to a card (shown on the rating buttons)."""
+
+    state: str
+    # review: days until the next review. learning/relearning: the stored
+    # target interval, not the wait — use next_review_at for those.
+    interval_days: int
+    next_review_at: datetime
+    # learning/relearning: the wait in minutes (the queue is loaded once, so
+    # next_review_at alone would look shorter for cards shown later);
+    # None for review
+    interval_minutes: int | None = None
+
+
 class FlashcardStudyResponse(BaseModel):
     """Simplified flashcard response for study sessions (hides SR internals)."""
 
@@ -161,6 +175,8 @@ class FlashcardStudyResponse(BaseModel):
     state: str
     # Mixed sessions: which deck the card comes from
     deck_title: str | None = None
+    # Rating 1-4 -> result of that rating, computed when the queue was loaded
+    interval_previews: dict[int, IntervalPreview] | None = None
 
 
 # ============== Review Schemas ==============
@@ -183,6 +199,8 @@ class ReviewResponse(BaseModel):
     new_state: str
     next_review_at: datetime | None = None
     interval_days: int
+    # Previews for rating the card again from its new state
+    interval_previews: dict[int, IntervalPreview] | None = None
 
 
 # ============== Study Session Schemas ==============

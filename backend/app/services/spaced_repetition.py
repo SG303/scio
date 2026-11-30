@@ -1,8 +1,10 @@
 """
-SM-2 Spaced Repetition Algorithm implementation.
+Spaced repetition scheduling (SM-2 variant with Anki-style learning steps).
 
-This module implements the SuperMemo 2 (SM-2) algorithm for scheduling flashcard reviews.
-The algorithm adjusts review intervals based on how well the user remembers each card.
+Cards move through the states new -> learning -> review, and on a lapse
+review -> relearning -> review. Learning and relearning use fixed minute
+steps; review cards use day intervals driven by the easiness factor (EF).
+The reasons for every rule are in docs/architecture.md ("Scheduling").
 
 Rating Scale:
 - 1 (Again): Complete failure, card needs to be relearned
@@ -15,19 +17,41 @@ import hashlib
 import json
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Flashcard, FlashcardDeck, FlashcardReview, StudySession
 
-# Learning steps in minutes (for new and relearning cards)
-LEARNING_STEPS = [1, 10]  # 1 minute, 10 minutes
+# Steps in minutes for new cards (learning) and for lapsed cards (relearning)
+LEARNING_STEPS = [1, 10]
+RELEARNING_STEPS = [10]
+# Hard on the first learning step: between the first and second step
+FIRST_STEP_HARD_MINUTES = 6
+# Hard while relearning: 1.5x the relearning step
+RELEARNING_HARD_MINUTES = 15
 
-# Minimum easiness factor
+# First review intervals in days after graduating from learning
+GRADUATING_INTERVAL = 1
+EASY_INTERVAL = 4
+# Review cards: fixed intervals when the current interval is still <= 1 day
+SECOND_HARD_INTERVAL = 2
+SECOND_GOOD_INTERVAL = 6
+
+# EF bounds and per-rating changes (review state only)
 MIN_EF = 1.3
-
-# Default easiness factor for new cards
+MAX_EF = 3.0
 DEFAULT_EF = 2.5
+EF_AGAIN_PENALTY = 0.20
+EF_HARD_PENALTY = 0.15
+EF_EASY_BONUS = 0.15
+
+HARD_MULTIPLIER = 1.2
+EASY_MULTIPLIER = 1.3
+# After a lapse the card keeps this share of its interval as the target for
+# returning to review
+LAPSE_INTERVAL_FACTOR = 0.25
+# Share of the overdue days that counts towards the next interval
+OVERDUE_WEIGHT = {2: 0.25, 3: 0.5, 4: 1.0}
 
 # P4.2: daily review goal for the dashboard streak widget (initially fixed;
 # making it user-configurable is a later roadmap item)
@@ -39,6 +63,54 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def as_utc(dt: datetime | None) -> datetime | None:
+    """Read side: SQLite returns naive datetimes that are stored as UTC."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def to_utc(dt: datetime) -> datetime:
+    """Write side: convert an aware datetime to UTC before storing it."""
+    return dt.astimezone(timezone.utc)
+
+
+def _clamp_ef(ef: float) -> float:
+    return max(MIN_EF, min(MAX_EF, ef))
+
+
+def _overdue_days(interval_days: int, last_reviewed_at: datetime | None, now: datetime) -> int:
+    """Whole days a review card is past its interval (0 if not overdue)."""
+    if interval_days <= 1 or last_reviewed_at is None:
+        return 0
+    elapsed_days = (now - as_utc(last_reviewed_at)).days
+    return max(0, elapsed_days - interval_days)
+
+
+def _review_intervals(
+    easiness_factor: float, interval_days: int, overdue: int
+) -> tuple[int, int, int]:
+    """Day intervals for Hard, Good and Easy on a review card (strictly rising)."""
+    easy_ef = _clamp_ef(easiness_factor + EF_EASY_BONUS)
+    base_hard = interval_days + OVERDUE_WEIGHT[2] * overdue
+    base_good = interval_days + OVERDUE_WEIGHT[3] * overdue
+    base_easy = interval_days + OVERDUE_WEIGHT[4] * overdue
+
+    if interval_days <= 1:
+        hard = SECOND_HARD_INTERVAL
+        good = SECOND_GOOD_INTERVAL
+    else:
+        hard = max(interval_days, round(base_hard * HARD_MULTIPLIER))
+        # interval + 1 keeps a card at EF 1.3 and 1 day from never growing
+        good = max(interval_days + 1, round(base_good * easiness_factor))
+    # Hard stays below Good (e.g. interval 3, EF 1.3: Hard 4 -> 3, Good 4)
+    hard = min(hard, good - 1)
+    easy = max(good + 1, round(base_easy * easy_ef * EASY_MULTIPLIER))
+    return hard, good, easy
+
+
 def calculate_next_review(
     state: str,
     easiness_factor: float,
@@ -46,119 +118,107 @@ def calculate_next_review(
     repetitions: int,
     learning_step: int,
     rating: int,
+    *,
+    now: datetime,
+    last_reviewed_at: datetime | None = None,
 ) -> tuple[str, float, int, int, int, datetime]:
     """
-    Calculate the next review parameters based on SM-2 algorithm.
+    Calculate the next review parameters for one rating.
 
     Args:
         state: Current card state ('new', 'learning', 'review', 'relearning')
-        easiness_factor: Current EF value (>= 1.3)
-        interval_days: Current interval in days
+        easiness_factor: Current EF value
+        interval_days: Current interval in days (relearning: the target
+            interval for returning to review)
         repetitions: Number of consecutive successful reviews
         learning_step: Current step in learning phase
         rating: User's rating (1-4)
+        now: Reference time (aware); the caller picks it once per request so
+            previews and the saved rating agree
+        last_reviewed_at: Time of the previous rating, for the overdue bonus
 
     Returns:
         Tuple of (new_state, new_ef, new_interval, new_repetitions, new_learning_step, next_review_at)
     """
-    now = utc_now()
+    now = to_utc(now)
+    ef = easiness_factor if easiness_factor is not None else DEFAULT_EF
+    interval = max(0, interval_days or 0)
+    reps = repetitions or 0
 
-    # Rating 1 (Again) - Failed, reset to learning/relearning
-    if rating == 1:
-        new_state = "relearning" if state == "review" else "learning"
-        new_ef = max(MIN_EF, easiness_factor - 0.2)
-        new_interval = 0
-        new_repetitions = 0
-        new_learning_step = 0
-        # First learning step (1 minute)
-        next_review = now + timedelta(minutes=LEARNING_STEPS[0])
-        return (
-            new_state,
-            new_ef,
-            new_interval,
-            new_repetitions,
-            new_learning_step,
-            next_review,
-        )
+    def in_minutes(minutes: int) -> datetime:
+        return now + timedelta(minutes=minutes)
 
-    # Handle learning/relearning states
-    if state in ("new", "learning", "relearning"):
-        if rating >= 3:  # Good or Easy - advance learning step
-            new_learning_step = learning_step + 1
+    def in_days(days: int) -> datetime:
+        return now + timedelta(days=days)
 
-            # Check if graduated to review state
-            if new_learning_step >= len(LEARNING_STEPS):
-                # Graduate to review
-                new_state = "review"
-                new_learning_step = 0
-                new_repetitions = 1
-
-                # First review interval depends on rating
-                new_interval = 4 if rating == 4 else 1  # Easy: 4 days, Good: 1 day
-
-                next_review = now + timedelta(days=new_interval)
-                return (
-                    new_state,
-                    easiness_factor,
-                    new_interval,
-                    new_repetitions,
-                    new_learning_step,
-                    next_review,
-                )
-            else:
-                # Continue learning
-                next_review = now + timedelta(minutes=LEARNING_STEPS[new_learning_step])
-                return (
-                    state if state != "new" else "learning",
-                    easiness_factor,
-                    interval_days,
-                    repetitions,
-                    new_learning_step,
-                    next_review,
-                )
-        else:  # Hard (rating 2) - repeat current step
-            next_review = now + timedelta(minutes=LEARNING_STEPS[learning_step])
+    if state == "review":
+        if rating == 1:  # Lapse: relearn, keep a shorter target interval
+            new_interval = max(1, round(interval * LAPSE_INTERVAL_FACTOR))
             return (
-                state if state != "new" else "learning",
-                easiness_factor,
-                interval_days,
-                repetitions,
-                learning_step,
-                next_review,
+                "relearning",
+                _clamp_ef(ef - EF_AGAIN_PENALTY),
+                new_interval,
+                0,
+                0,
+                in_minutes(RELEARNING_STEPS[0]),
             )
+        overdue = _overdue_days(interval, last_reviewed_at, now)
+        hard, good, easy = _review_intervals(_clamp_ef(ef), interval, overdue)
+        if rating == 2:
+            new_ef, new_interval = _clamp_ef(ef - EF_HARD_PENALTY), hard
+        elif rating == 3:
+            new_ef, new_interval = _clamp_ef(ef), good
+        else:
+            new_ef, new_interval = _clamp_ef(ef + EF_EASY_BONUS), easy
+        return ("review", new_ef, new_interval, reps + 1, 0, in_days(new_interval))
 
-    # Handle review state (graduated cards)
-    # Update easiness factor based on rating using the standard SM-2 formula:
-    # EF' = EF + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))
-    # The formula alone already penalizes Hard and rewards Easy. Do NOT add a
-    # flat offset on top (a previous version applied -0.15/+0.15 here, which
-    # double-penalized Hard and double-rewarded Easy, drifting the EF much
-    # faster than SM-2 intends).
-    q_map = {2: 2, 3: 4, 4: 5}  # Hard=2, Good=4, Easy=5 on the SM-2 scale
-    q = q_map.get(rating, 4)
-    new_ef = easiness_factor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02))
-    new_ef = max(MIN_EF, min(3.0, new_ef))
+    if state == "relearning":
+        # One relearning step; the EF was already lowered by the lapse
+        if rating == 1:
+            return ("relearning", ef, interval, 0, 0, in_minutes(RELEARNING_STEPS[0]))
+        if rating == 2:
+            return ("relearning", ef, interval, 0, 0, in_minutes(RELEARNING_HARD_MINUTES))
+        # max(1, ...) also catches old cards that lapsed with interval 0
+        new_interval = max(1, interval) + (1 if rating == 4 else 0)
+        return ("review", ef, new_interval, 1, 0, in_days(new_interval))
 
-    # Calculate new interval
-    new_repetitions = repetitions + 1
+    # new / learning
+    step = min(max(learning_step or 0, 0), len(LEARNING_STEPS) - 1)
+    if rating == 1:
+        return ("learning", ef, interval, 0, 0, in_minutes(LEARNING_STEPS[0]))
+    if rating == 2:
+        minutes = FIRST_STEP_HARD_MINUTES if step == 0 else LEARNING_STEPS[step]
+        return ("learning", ef, interval, 0, step, in_minutes(minutes))
+    if rating == 3 and step + 1 < len(LEARNING_STEPS):
+        return ("learning", ef, interval, 0, step + 1, in_minutes(LEARNING_STEPS[step + 1]))
+    new_interval = EASY_INTERVAL if rating == 4 else GRADUATING_INTERVAL
+    return ("review", ef, new_interval, 1, 0, in_days(new_interval))
 
-    if new_repetitions == 1:
-        new_interval = 1
-    elif new_repetitions == 2:
-        new_interval = 6
-    else:
-        new_interval = round(interval_days * new_ef)
 
-    # Adjust interval based on rating (the EF was already adjusted above —
-    # no second EF change here)
-    if rating == 2:  # Hard
-        new_interval = max(1, round(new_interval * 0.8))
-    elif rating == 4:  # Easy
-        new_interval = round(new_interval * 1.3)
-
-    next_review = now + timedelta(days=new_interval)
-
-    return ("review", new_ef, new_interval, new_repetitions, 0, next_review)
+def preview_intervals(card: Flashcard, now: datetime) -> dict[int, dict]:
+    """What each rating 1-4 would do to the card, from calculate_next_review."""
+    previews = {}
+    for rating in (1, 2, 3, 4):
+        state, _, interval, _, _, next_review = calculate_next_review(
+            state=card.state,
+            easiness_factor=card.easiness_factor,
+            interval_days=card.interval_days,
+            repetitions=card.repetitions,
+            learning_step=card.learning_step,
+            rating=rating,
+            now=now,
+            last_reviewed_at=card.last_reviewed_at,
+        )
+        minutes = None
+        if state != "review":
+            minutes = round((next_review - to_utc(now)).total_seconds() / 60)
+        previews[rating] = {
+            "state": state,
+            "interval_days": interval,
+            "next_review_at": next_review,
+            "interval_minutes": minutes,
+        }
+    return previews
 
 
 async def get_due_cards(
@@ -228,35 +288,6 @@ async def get_new_cards(
         return cards[:limit]
 
     query = query.order_by(Flashcard.created_at.asc(), Flashcard.id.asc()).limit(limit)
-    result = await db.execute(query)
-    return list(result.scalars().all())
-
-
-async def get_learning_cards(db: AsyncSession, deck_id: int) -> list[Flashcard]:
-    """
-    Get cards currently in learning phase (not yet graduated).
-
-    Args:
-        db: Database session
-        deck_id: ID of the deck
-
-    Returns:
-        List of learning Flashcard objects
-    """
-    now = utc_now()
-
-    query = (
-        select(Flashcard)
-        .where(
-            and_(
-                Flashcard.deck_id == deck_id,
-                Flashcard.state.in_(["learning", "relearning"]),
-                or_(Flashcard.next_review_at <= now, Flashcard.next_review_at.is_(None)),
-            )
-        )
-        .order_by(Flashcard.next_review_at.asc())
-    )
-
     result = await db.execute(query)
     return list(result.scalars().all())
 
@@ -554,14 +585,13 @@ async def get_deck_stats(db: AsyncSession, deck_id: int) -> dict:
     new_today = min(new_count, max(0, deck.new_cards_per_day - new_reviewed_today))
     due_today = due_count + new_today
 
-    # Count mastered cards (review state with high EF and good interval)
+    # Count mastered cards (review state with an interval of 3+ weeks)
     result = await db.execute(
         select(func.count(Flashcard.id)).where(
             and_(
                 Flashcard.deck_id == deck_id,
                 Flashcard.state == "review",
                 Flashcard.interval_days >= 21,  # At least 3 weeks interval
-                Flashcard.easiness_factor >= 2.0,  # Decent easiness factor
             )
         )
     )

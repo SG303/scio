@@ -54,6 +54,7 @@ async def test_mixed_queue_contains_cards_of_every_deck_with_their_titles(db):
     assert queue.deck_id is None
     assert queue.total_cards == 6
     assert {c.deck_title for c in queue.cards} == {"Marketing", "Economics"}
+    assert all(set(c.interval_previews) == {1, 2, 3, 4} for c in queue.cards)
 
 
 async def test_each_deck_keeps_its_own_daily_new_card_limit(db):
