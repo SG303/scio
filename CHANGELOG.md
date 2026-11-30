@@ -6,6 +6,12 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- New Scio logo: a two-tone "S" made of two mirrored halves, like the front
+  and back of a flashcard. It replaces the old gradient logo in the header,
+  the browser tab icon and the installed app icon (also on iPhone/iPad).
+
 ## [v0.10.0] - 2026-11-29
 
 ### Added
