@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.11.0] - 2026-11-30
+
 ### Added
 
 - Explain a flashcard while studying: after flipping a card, "Explain"
