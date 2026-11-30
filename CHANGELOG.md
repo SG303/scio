@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.10.1] - 2026-11-30
+
 ### Changed
 
 - New Scio logo: a two-tone "S" made of two mirrored halves, like the front
