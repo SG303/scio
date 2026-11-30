@@ -6,11 +6,27 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Explain a flashcard while studying: after flipping a card, "Explain"
+  shows a short AI explanation of why the answer is correct, based on the
+  deck's documents and lecture notes. Ask follow-up questions in the chat
+  below it. The explanation is saved per card, so seeing it again is
+  instant and free; "Explain again" asks for a new one. The chat clears on
+  the next card. Explanations use the verification model from Settings.
+- "Edit card" in the study view fixes a badly worded card without leaving
+  the session.
+
 ### Changed
 
 - New Scio logo: a two-tone "S" made of two mirrored halves, like the front
   and back of a flashcard. It replaces the old gradient logo in the header,
   the browser tab icon and the installed app icon (also on iPhone/iPad).
+
+### Upgrade notes
+
+- A startup migration adds the columns `ai_explanation` and
+  `ai_explanation_material` to `flashcards`.
 
 ## [v0.10.0] - 2026-11-29
 

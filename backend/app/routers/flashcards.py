@@ -31,7 +31,12 @@ from app.models import (
     Test,
     TestConfig,
 )
+from app.routers.settings import get_verification_model
 from app.schemas.flashcard import (
+    CardExplanationRequest,
+    CardExplanationResponse,
+    CardFollowUpRequest,
+    CardFollowUpResponse,
     CreateAndGenerateDeckRequest,
     CreateAndGenerateDeckResponse,
     CreateFromTestRequest,
@@ -61,6 +66,13 @@ from app.schemas.flashcard import (
     StudySessionResponse,
     SubjectScorePoint,
     SubjectScoreSeries,
+)
+from app.services.card_explainer import (
+    ai_error_message,
+    answer_followup,
+    explain_card,
+    model_context_length,
+    pick_material,
 )
 from app.services.flashcard_generator import (
     create_flashcards_from_questions,
@@ -803,13 +815,99 @@ async def update_card(card_id: int, card_data: FlashcardUpdate, db: AsyncSession
         raise HTTPException(status_code=404, detail="Card not found")
 
     update_data = card_data.model_dump(exclude_unset=True)
+    content_changed = any(getattr(card, key) != value for key, value in update_data.items())
     for key, value in update_data.items():
         setattr(card, key, value)
+    if content_changed:
+        # The stored explanation describes the old front/back
+        card.ai_explanation = None
+        card.ai_explanation_material = None
 
     await db.commit()
     await db.refresh(card)
 
     return FlashcardResponse.model_validate(card)
+
+
+async def _card_with_material(db: AsyncSession, card_id: int, model_id: str):
+    """Card plus its deck material, cut to what fits into the model."""
+    result = await db.execute(
+        select(Flashcard).options(selectinload(Flashcard.deck)).where(Flashcard.id == card_id)
+    )
+    card = result.scalar_one_or_none()
+    if not card:
+        raise HTTPException(status_code=404, detail="Card not found")
+
+    deck = card.deck
+    documents = []
+    if deck.document_ids:
+        # A deleted document just drops out of the material
+        result = await db.execute(select(Document).where(Document.id.in_(deck.document_ids)))
+        documents = list(result.scalars().all())
+    lectures = await load_lecture_sources(db, deck.lecture_ids)
+    material, status = pick_material(documents + lectures, await model_context_length(model_id))
+    return card, material, status
+
+
+@router.post("/cards/{card_id}/explanation", response_model=CardExplanationResponse)
+async def explain_flashcard(
+    card_id: int, request: CardExplanationRequest, db: AsyncSession = Depends(get_db)
+):
+    """AI explanation of why the card's answer is correct.
+
+    The first explanation is stored on the card and returned without a new AI
+    call; regenerate replaces it. Reads -> AI call -> one commit.
+    """
+    result = await db.execute(select(Flashcard).where(Flashcard.id == card_id))
+    card = result.scalar_one_or_none()
+    if not card:
+        raise HTTPException(status_code=404, detail="Card not found")
+    if card.ai_explanation and not request.regenerate:
+        return CardExplanationResponse(
+            explanation=card.ai_explanation,
+            material=card.ai_explanation_material or "none",
+        )
+
+    model_id = await get_verification_model(db)
+    card, material, status = await _card_with_material(db, card_id, model_id)
+    front, back = card.front, card.back
+    try:
+        explanation = await explain_card(model_id, front, back, material, card.deck.language)
+    except Exception as e:
+        logger.error("Card explanation failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=502, detail=ai_error_message(e))
+
+    # Only store it if the card was not edited during the AI call
+    await db.refresh(card)
+    if (card.front, card.back) == (front, back):
+        card.ai_explanation = explanation
+        card.ai_explanation_material = status
+        await db.commit()
+
+    return CardExplanationResponse(explanation=explanation, material=status)
+
+
+@router.post("/cards/{card_id}/explanation/ask", response_model=CardFollowUpResponse)
+async def ask_about_flashcard(
+    card_id: int, request: CardFollowUpRequest, db: AsyncSession = Depends(get_db)
+):
+    """Answer a follow-up question about the card. The chat is not stored."""
+    model_id = await get_verification_model(db)
+    card, material, status = await _card_with_material(db, card_id, model_id)
+    try:
+        answer = await answer_followup(
+            model_id,
+            card.front,
+            card.back,
+            card.ai_explanation,
+            material,
+            [m.model_dump() for m in request.messages],
+        )
+    except Exception as e:
+        logger.error("Card follow-up failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=502, detail=ai_error_message(e))
+
+    return CardFollowUpResponse(answer=answer, material=status)
 
 
 @router.delete("/cards/{card_id}")

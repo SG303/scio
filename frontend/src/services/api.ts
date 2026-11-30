@@ -1,5 +1,8 @@
 import type {
   AIModel,
+  CardExplanation,
+  CardFollowUp,
+  ChatMessage,
   ChapterProposal,
   ChapterRange,
   Document,
@@ -458,6 +461,20 @@ export const flashcardsApi = {
   
   deleteCard: (cardId: number) =>
     fetchApi<void>(`/flashcards/cards/${cardId}`, { method: 'DELETE' }),
+
+  // AI explanation in the study view (stored per card; regenerate replaces it)
+  explainCard: (cardId: number, regenerate = false) =>
+    fetchApi<CardExplanation>(`/flashcards/cards/${cardId}/explanation`, {
+      method: 'POST',
+      body: JSON.stringify({ regenerate }),
+    }),
+
+  // Follow-up question about a card; the chat itself is not stored
+  askAboutCard: (cardId: number, messages: ChatMessage[]) =>
+    fetchApi<CardFollowUp>(`/flashcards/cards/${cardId}/explanation/ask`, {
+      method: 'POST',
+      body: JSON.stringify({ messages }),
+    }),
   
   // Study
   getStudyQueue: (deckId: number, sessionId?: number) =>
