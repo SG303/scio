@@ -9,7 +9,7 @@ export default defineConfig({
     // P6.4: installable PWA — app shell works offline, API needs the server
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'scio_logo.png'],
+      includeAssets: ['favicon.svg', 'favicon.png', 'apple-touch-icon.png', 'scio_logo.svg'],
       manifest: {
         name: 'Scio - AI Learning Hub',
         short_name: 'Scio',

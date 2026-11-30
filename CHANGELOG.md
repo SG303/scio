@@ -17,6 +17,12 @@ and uses [Semantic Versioning](https://semver.org/).
 - "Edit card" in the study view fixes a badly worded card without leaving
   the session.
 
+### Changed
+
+- New Scio logo: a two-tone "S" made of two mirrored halves, like the front
+  and back of a flashcard. It replaces the old gradient logo in the header,
+  the browser tab icon and the installed app icon (also on iPhone/iPad).
+
 ### Upgrade notes
 
 - A startup migration adds the columns `ai_explanation` and

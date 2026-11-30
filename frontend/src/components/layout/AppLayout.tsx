@@ -94,7 +94,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             to="/"
             className="flex shrink-0 items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <img src="/scio_logo.png" alt="" className="h-7 w-auto" />
+            <img src="/scio_logo.svg" alt="" className="h-7 w-auto" />
             <span className="text-[15px] font-semibold tracking-tight">Scio</span>
           </Link>
 
