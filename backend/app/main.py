@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.database import async_session, init_db
 from app.migrations.add_document_chapters import migrate as migrate_document_chapters
+from app.migrations.add_flashcard_explanation import migrate as migrate_flashcard_explanation
 from app.migrations.add_flashcard_tables import migrate as migrate_flashcard_tables
 from app.migrations.add_language_columns import migrate as migrate_language_columns
 from app.migrations.add_lecture_formatting import migrate as migrate_lecture_formatting
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI):
     migrate_document_chapters()
     migrate_new_card_order()
     migrate_session_deck_ids()
+    migrate_flashcard_explanation()
 
     # Seed default AI models
     async with async_session() as db:

@@ -141,8 +141,8 @@ Never break these; the reasons are in
 
 Before you change generation progress, offline study or the PWA, SQLite
 settings, menus and subjects, the Claude or ChatGPT subscription, the
-OpenRouter key, templates, exam objectives, lectures, chapter splitting or
-the cross-origin protection, read the matching section of
+OpenRouter key, templates, exam objectives, lectures, chapter splitting, card explanations
+or the cross-origin protection, read the matching section of
 [docs/architecture.md](docs/architecture.md).
 
 ## Release

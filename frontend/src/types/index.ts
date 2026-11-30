@@ -286,6 +286,26 @@ export interface StreakStats {
   due_today: number
 }
 
+// AI explanation in the study view. material: explained with the deck's
+// material ('used') or without it ('none' = deck has none, 'too_large' =
+// does not fit into the verification model)
+export type ExplanationMaterial = 'used' | 'too_large' | 'none'
+
+export interface CardExplanation {
+  explanation: string
+  material: ExplanationMaterial
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+export interface CardFollowUp {
+  answer: string
+  material: ExplanationMaterial
+}
+
 export interface StudyQueueResponse {
   deck_id: number | null
   total_cards: number

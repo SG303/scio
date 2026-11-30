@@ -151,6 +151,24 @@ AGENTS.md.
   book deletes its chapters (references are cleaned up). The UI groups
   chapters under the book (`lib/documents.ts`, `DocumentPicker`, Documents
   page).
+- **Card explanations in the study view:** `POST
+  /api/flashcards/cards/{id}/explanation` (`services/card_explainer.py`)
+  explains a card with the **verification model** (no separate setting). The
+  deck's **full** material (documents + lecture notes) goes into the prompt,
+  also for every follow-up (`.../explanation/ask`): the owner chose accuracy
+  over cost, so there is deliberately no passage search. If the deck has no
+  material, or the material would take more than 60 % of the model's context
+  window (chars / 4 vs. `context_length` from OpenRouter, the ChatGPT plan
+  or the Claude subscription; 128k fallback), the AI explains without it and
+  the UI says so (`material`: `used` / `none` / `too_large`). The first
+  explanation is stored on the card (`ai_explanation`,
+  `ai_explanation_material`; migration `add_flashcard_explanation.py`) and
+  returned without an AI call; `regenerate` replaces it, and changing front
+  or back via `PUT /cards/{id}` deletes it. The follow-up chat is never
+  stored: the frontend sends the history with each question, and the panel
+  (`ExplanationPanel`) is mounted per card, so the next card starts empty.
+  The panel is a side panel from `md` up and a bottom sheet on phones;
+  explaining and editing are disabled offline.
 - **Cross-origin write protection:** API mutations reject browser Origins
   other than the request origin or an explicit `ALLOWED_ORIGINS` entry. `*`
   only enables CORS reads, never arbitrary cross-origin writes. Requests

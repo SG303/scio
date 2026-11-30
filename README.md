@@ -15,7 +15,7 @@ Your AI Learning Hub. Upload study materials, generate practice tests, create fl
 - 📚 **Document Management** - Upload PDFs, DOCX, TXT, or paste text directly
 - 🤖 **Multiple AI Models** - Choose from GPT-6.1, Claude, Gemini and more via OpenRouter
 - 📝 **Practice Tests** - Generate customizable tests with AI-powered questions
-- 🎴 **Flashcards** - Create and study flashcards with spaced repetition; tick several decks to study them together in one mixed session
+- 🎴 **Flashcards** - Create and study flashcards with spaced repetition; tick several decks to study them together in one mixed session; after flipping a card, ask the AI to explain the answer from your deck material and chat about it, or fix the card on the spot
 - 📁 **Subject Organization** - Organize your learning materials by subject
 - 📊 **Progress Tracking** - Track your learning progress and performance
 - 🌗 **Light/Dark Theme** - Follows your system setting by default, with a Sun/Moon toggle
@@ -240,6 +240,8 @@ scio/
 | `/api/flashcards/create-and-generate` | POST | Create a deck and generate cards in one call |
 | `/api/flashcards/cards/{id}` | PUT, DELETE | Update / delete a card |
 | `/api/flashcards/cards/{id}/review` | POST | Submit an SM-2 review rating |
+| `/api/flashcards/cards/{id}/explanation` | POST | AI explanation of a card (stored; `regenerate` replaces it) |
+| `/api/flashcards/cards/{id}/explanation/ask` | POST | Answer a follow-up question about a card (chat is not stored) |
 | `/api/flashcards/sessions` | POST | Start a study session (`deck_id`, or `deck_ids` for a mixed session) |
 | `/api/flashcards/sessions/{id}` | GET | Get a study session |
 | `/api/flashcards/sessions/{id}/complete` | POST | Complete a study session |

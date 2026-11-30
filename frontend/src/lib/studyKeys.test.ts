@@ -32,4 +32,10 @@ describe('studyKeyAction', () => {
     expect(studyKeyAction(press('Enter', { targetTag: 'BUTTON' }), state)).toBeNull()
     expect(studyKeyAction(press(' ', { targetTag: 'DIV', targetEditable: true }), state)).toBeNull()
   })
+
+  it('never flips or rates while typing a follow-up question in the explanation chat', () => {
+    for (const key of [' ', 'Enter', '1', '2', '3', '4']) {
+      expect(studyKeyAction(press(key, { targetTag: 'INPUT' }), state)).toBeNull()
+    }
+  })
 })

@@ -6,6 +6,9 @@ import { Progress } from '@/components/ui/progress'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/EmptyState'
 import { FlashcardStudy } from '@/components/flashcards/FlashcardStudy'
+import { ExplanationPanel } from '@/components/flashcards/ExplanationPanel'
+import { EditCardDialog, type CardContent } from '@/components/flashcards/EditCardDialog'
+import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { flashcardsApi } from '@/services/api'
 import { cn, parseApiDate } from '@/lib/utils'
 import { incompleteSessionQueryOptions, queryKeys, studyQueueQueryOptions } from '@/lib/constants'
@@ -107,6 +110,15 @@ export default function StudySession() {
   const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Scrollable card area (short viewports): each new card starts at the top
   const cardAreaRef = useRef<HTMLDivElement>(null)
+  // AI explanation panel: mounted for one card (keeps its chat while
+  // closed), so moving to the next card drops it
+  const [panelCardId, setPanelCardId] = useState<number | null>(null)
+  const [panelOpen, setPanelOpen] = useState(false)
+  // Card being edited, and edits saved during this session (the cached
+  // study queue still holds the old text)
+  const [editingCardId, setEditingCardId] = useState<number | null>(null)
+  const [cardEdits, setCardEdits] = useState<Record<number, CardContent>>({})
+  const online = useOnlineStatus()
 
   // Clean up pending timeouts on unmount
   useEffect(() => {
@@ -513,10 +525,15 @@ export default function StudySession() {
   useEffect(() => {
     if (!effectiveQueue || effectiveQueue.cards.length === 0) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        handleExit()
+      if (e.key !== 'Escape') return
+      // The edit dialog closes itself; an open explanation closes first
+      if (editingCardId !== null) return
+      e.preventDefault()
+      if (panelOpen && panelCardId === effectiveQueue.cards[currentIndex]?.id) {
+        setPanelOpen(false)
+        return
       }
+      handleExit()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -624,7 +641,18 @@ export default function StudySession() {
     )
   }
 
-  const card = effectiveQueue.cards[currentIndex]
+  const queuedCard = effectiveQueue.cards[currentIndex]
+  const card = { ...queuedCard, ...cardEdits[queuedCard.id] }
+  const toolsDisabled = isOffline || !online
+  const panelVisible = panelOpen && panelCardId === card.id
+  const toggleExplanation = () => {
+    if (panelVisible) {
+      setPanelOpen(false)
+    } else {
+      setPanelCardId(card.id)
+      setPanelOpen(true)
+    }
+  }
   const progress = ((currentIndex + 1) / effectiveQueue.cards.length) * 100
 
   return (
@@ -693,49 +721,81 @@ export default function StudySession() {
         </p>
       )}
 
-      {/* Card Area - Takes remaining space; scrolls on short viewports
-          (phone landscape) so the rating row stays reachable */}
-      <div
-        ref={cardAreaRef}
-        className="flex-1 min-h-0 flex flex-col items-center p-4 sm:p-8 overflow-x-hidden overflow-y-auto"
-      >
-        <div className="my-auto flex w-full flex-col items-center">
-          {/* P2.2: inline retry banner for a failed review save */}
-          {saveError && (
+      <div className="flex flex-1 min-h-0">
+        {/* Card Area - Takes remaining space; scrolls on short viewports
+            (phone landscape) so the rating row stays reachable */}
+        <div
+          ref={cardAreaRef}
+          className="flex-1 min-w-0 min-h-0 flex flex-col items-center p-4 sm:p-8 overflow-x-hidden overflow-y-auto"
+        >
+          <div className="my-auto flex w-full flex-col items-center">
+            {/* P2.2: inline retry banner for a failed review save */}
+            {saveError && (
+              <div
+                className="mb-4 w-full max-w-2xl rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                role="alert"
+              >
+                <span>Save failed — your rating was not saved.</span>
+                <Button size="sm" onClick={handleRetrySave} className="shrink-0">
+                  Try again
+                </Button>
+              </div>
+            )}
             <div
-              className="mb-4 w-full max-w-2xl rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-              role="alert"
+              className={cn(
+                'w-full transition-all duration-500 ease-in-out',
+                isTransitioning
+                  ? 'opacity-0 translate-x-[-100px] scale-95'
+                  : 'opacity-100 translate-x-0 scale-100'
+              )}
             >
-              <span>Save failed — your rating was not saved.</span>
-              <Button size="sm" onClick={handleRetrySave} className="shrink-0">
-                Try again
-              </Button>
+              {/* Mixed session: which deck this card belongs to */}
+              {card.deck_title && (
+                <p className="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
+                  <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="truncate">{card.deck_title}</span>
+                </p>
+              )}
+              <FlashcardStudy
+                key={card.id}
+                card={card}
+                onRate={handleRate}
+                isSubmitting={reviewMutation.isPending || isTransitioning}
+                onExplain={toggleExplanation}
+                onEdit={() => setEditingCardId(card.id)}
+                explainOpen={panelVisible}
+                toolsDisabled={toolsDisabled}
+              />
             </div>
-          )}
-          <div
-            className={cn(
-              'w-full transition-all duration-500 ease-in-out',
-              isTransitioning
-                ? 'opacity-0 translate-x-[-100px] scale-95'
-                : 'opacity-100 translate-x-0 scale-100'
-            )}
-          >
-            {/* Mixed session: which deck this card belongs to */}
-            {card.deck_title && (
-              <p className="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
-                <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span className="truncate">{card.deck_title}</span>
-              </p>
-            )}
-            <FlashcardStudy
-              key={card.id}
-              card={card}
-              onRate={handleRate}
-              isSubmitting={reviewMutation.isPending || isTransitioning}
-            />
           </div>
         </div>
+
+        {/* AI explanation: side panel from md up, bottom sheet on phones */}
+        {panelCardId === card.id && (
+          <ExplanationPanel
+            key={card.id}
+            cardId={card.id}
+            open={panelOpen}
+            disabled={toolsDisabled}
+            onClose={() => setPanelOpen(false)}
+          />
+        )}
       </div>
+
+      {editingCardId === card.id && (
+        <EditCardDialog
+          cardId={card.id}
+          initial={{ front: card.front, back: card.back }}
+          onClose={() => setEditingCardId(null)}
+          onSaved={(content) => {
+            setCardEdits((prev) => ({ ...prev, [card.id]: content }))
+            setEditingCardId(null)
+            // The stored explanation was deleted with the edit; the next
+            // Explain asks for a new one
+            if (panelCardId === card.id) setPanelCardId(null)
+          }}
+        />
+      )}
 
       {/* Mini stats footer */}
       <div className="flex justify-center gap-5 sm:gap-6 py-3 border-t text-xs text-muted-foreground">

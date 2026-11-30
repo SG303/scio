@@ -244,6 +244,11 @@ class Flashcard(Base):
     source_type = Column(String(50), nullable=True)  # 'ai_generated', 'from_test', 'manual'
     source_question_id = Column(Integer, ForeignKey("questions.id"), nullable=True)
 
+    # Stored AI explanation from the study view; cleared when front or back
+    # change. material: 'used', 'too_large' or 'none' (explained without it)
+    ai_explanation = Column(Text, nullable=True)
+    ai_explanation_material = Column(String(20), nullable=True)
+
     created_at = Column(DateTime, default=utc_now)
     last_reviewed_at = Column(DateTime, nullable=True)
 

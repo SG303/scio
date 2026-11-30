@@ -5,7 +5,7 @@ Pydantic schemas for Flashcard API endpoints.
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.services.language import Language
 
@@ -109,6 +109,47 @@ class FlashcardResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ============== AI Explanation Schemas ==============
+
+# Whether the explanation used the deck material: 'used', or explained
+# without it because the deck has none ('none') or it does not fit into the
+# model ('too_large')
+ExplanationMaterial = Literal["used", "too_large", "none"]
+
+
+class CardExplanationRequest(BaseModel):
+    """Explain a card; regenerate replaces the stored explanation."""
+
+    regenerate: bool = False
+
+
+class CardExplanationResponse(BaseModel):
+    explanation: str
+    material: ExplanationMaterial
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class CardFollowUpRequest(BaseModel):
+    """The (unsaved) chat so far; the last message is the learner's question."""
+
+    messages: list[ChatMessage] = Field(..., min_length=1, max_length=30)
+
+    @model_validator(mode="after")
+    def last_message_is_a_question(self) -> "CardFollowUpRequest":
+        if self.messages[-1].role != "user":
+            raise ValueError("The last message must be the learner's question")
+        return self
+
+
+class CardFollowUpResponse(BaseModel):
+    answer: str
+    material: ExplanationMaterial
 
 
 class FlashcardStudyResponse(BaseModel):

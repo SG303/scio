@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { CloudOff, Pencil, RotateCcw, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { ratingStyles } from '@/lib/studyColors'
@@ -10,9 +10,25 @@ interface FlashcardStudyProps {
   card: FlashcardStudyType
   onRate: (rating: 1 | 2 | 3 | 4) => void
   isSubmitting?: boolean
+  /** Opens the AI explanation panel (button shown after the flip). */
+  onExplain?: () => void
+  /** Opens the edit dialog (button shown after the flip). */
+  onEdit?: () => void
+  /** The explanation panel is open for this card. */
+  explainOpen?: boolean
+  /** Offline: explaining and editing need the server. */
+  toolsDisabled?: boolean
 }
 
-export function FlashcardStudy({ card, onRate, isSubmitting }: FlashcardStudyProps) {
+export function FlashcardStudy({
+  card,
+  onRate,
+  isSubmitting,
+  onExplain,
+  onEdit,
+  explainOpen,
+  toolsDisabled,
+}: FlashcardStudyProps) {
   const [isFlipped, setIsFlipped] = useState(false)
 
   // P2.3: honest interval hints. The previous hardcoded numbers
@@ -145,6 +161,39 @@ export function FlashcardStudy({ card, onRate, isSubmitting }: FlashcardStudyPro
         )}
         {...hiddenUntilFlipped}
       >
+        {(onExplain || onEdit) && (
+          <div className="mb-4 flex flex-col items-center gap-2">
+            <div className="flex justify-center gap-2">
+              {onExplain && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={cn(
+                    'h-8 gap-1.5 border-primary/40 text-primary hover:bg-primary/5 hover:text-primary',
+                    explainOpen && 'bg-primary/10',
+                  )}
+                  onClick={onExplain}
+                  disabled={toolsDisabled}
+                  aria-pressed={explainOpen}
+                >
+                  {toolsDisabled ? <CloudOff className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  Explain
+                </Button>
+              )}
+              {onEdit && (
+                <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={onEdit} disabled={toolsDisabled}>
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit card
+                </Button>
+              )}
+            </div>
+            {toolsDisabled && (
+              <p className="max-w-xs text-center text-xs text-muted-foreground">
+                You're offline. Explanations and editing come back once you reconnect – rating keeps working.
+              </p>
+            )}
+          </div>
+        )}
         <p className="text-center text-sm text-muted-foreground mb-3">
           How well did you know this? <span className="hidden sm:inline">(press 1–4)</span>
         </p>
