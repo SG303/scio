@@ -21,6 +21,13 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Flashcard, FlashcardDeck, FlashcardReview, StudySession
+from app.services.study_day import (
+    as_utc,
+    study_day,
+    study_day_start,
+    study_days_between,
+    to_utc,
+)
 
 # Steps in minutes for new cards (learning) and for lapsed cards (relearning)
 LEARNING_STEPS = [1, 10]
@@ -63,29 +70,15 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def as_utc(dt: datetime | None) -> datetime | None:
-    """Read side: SQLite returns naive datetimes that are stored as UTC."""
-    if dt is None:
-        return None
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
-
-
-def to_utc(dt: datetime) -> datetime:
-    """Write side: convert an aware datetime to UTC before storing it."""
-    return dt.astimezone(timezone.utc)
-
-
 def _clamp_ef(ef: float) -> float:
     return max(MIN_EF, min(MAX_EF, ef))
 
 
 def _overdue_days(interval_days: int, last_reviewed_at: datetime | None, now: datetime) -> int:
-    """Whole days a review card is past its interval (0 if not overdue)."""
+    """Study days a review card is past its interval (0 if not overdue)."""
     if interval_days <= 1 or last_reviewed_at is None:
         return 0
-    elapsed_days = (now - as_utc(last_reviewed_at)).days
+    elapsed_days = study_days_between(as_utc(last_reviewed_at), now)
     return max(0, elapsed_days - interval_days)
 
 
@@ -149,7 +142,9 @@ def calculate_next_review(
         return now + timedelta(minutes=minutes)
 
     def in_days(days: int) -> datetime:
-        return now + timedelta(days=days)
+        # Due at the start of the target study day (04:00 local), not at
+        # the time of day of this rating
+        return study_day_start(study_day(now) + timedelta(days=days))
 
     if state == "review":
         if rating == 1:  # Lapse: relearn, keep a shorter target interval
@@ -283,7 +278,7 @@ async def get_new_cards(
 
     if order == "random":
         result = await db.execute(query)
-        today = utc_now().date()
+        today = study_day(utc_now())
         cards = sorted(result.scalars().all(), key=lambda c: _daily_shuffle_key(c.id, today))
         return cards[:limit]
 
@@ -324,7 +319,7 @@ async def get_study_queue(
         List of Flashcard objects in study order
     """
     now = utc_now()
-    today = now.date()
+    today = study_day(now)
 
     cards_studied = set()
     if cards_studied_json:
@@ -416,7 +411,7 @@ async def get_mixed_study_queue(
     cards_studied = _parse_card_ids(cards_studied_json)
     deck_ids = [deck.id for deck in decks]
     now = utc_now()
-    today = now.date()
+    today = study_day(now)
 
     result = await db.execute(
         select(Flashcard)
@@ -491,8 +486,7 @@ async def get_incomplete_session(
         StudySession if an incomplete session with at least one rated card
         exists, None otherwise
     """
-    now = utc_now()
-    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = study_day_start(study_day(utc_now()))
 
     query = (
         select(StudySession)
@@ -676,9 +670,9 @@ async def new_cards_introduced_today(
 ) -> dict[int, int]:
     """
     P4.3: new cards already introduced today, per deck. Counted from the
-    review log (a new card rated Hard or better), so single-deck sessions,
-    mixed sessions and offline-replayed ratings all share one daily limit
-    per deck.
+    review log (every first rating of a new card, Again included: the card
+    is no longer new afterwards), so single-deck sessions, mixed sessions
+    and offline-replayed ratings all share one daily limit per deck.
 
     Args:
         db: Database session
@@ -687,14 +681,13 @@ async def new_cards_introduced_today(
     Returns:
         Mapping deck_id -> number of new cards introduced today
     """
-    today_start = utc_now().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = study_day_start(study_day(utc_now()))
     query = (
         select(Flashcard.deck_id, func.count(func.distinct(FlashcardReview.card_id)))
         .join(Flashcard, Flashcard.id == FlashcardReview.card_id)
         .where(
             and_(
                 FlashcardReview.state_before == "new",
-                FlashcardReview.rating >= 2,
                 FlashcardReview.reviewed_at >= today_start,
             )
         )
@@ -769,9 +762,42 @@ def remaining_new_quota(
     return max(0, new_cards_limit - new_cards_reviewed_today)
 
 
+async def reviews_per_study_day(db: AsyncSession, since: datetime | None = None) -> dict:
+    """
+    Number of ratings per study day, from the review log.
+
+    SQL counts per UTC hour (strftime over the stored UTC text); Python folds
+    the hours into local study days. This is exact for time zones with
+    whole-hour offsets (the usual case; not e.g. India's +05:30).
+
+    Args:
+        db: Database session
+        since: only ratings at or after this moment (None = all)
+
+    Returns:
+        Mapping study day (date) -> number of ratings
+    """
+    hour = func.strftime("%Y-%m-%d %H", FlashcardReview.reviewed_at).label("hour")
+    query = select(hour, func.count(FlashcardReview.id)).group_by(hour)
+    if since is not None:
+        query = query.where(FlashcardReview.reviewed_at >= to_utc(since))
+    result = await db.execute(query)
+
+    by_day: dict = {}
+    for hour_text, count in result.all():
+        if hour_text is None:
+            continue
+        hour_start = datetime.strptime(hour_text, "%Y-%m-%d %H").replace(tzinfo=timezone.utc)
+        day = study_day(hour_start)
+        by_day[day] = by_day.get(day, 0) + count
+    return by_day
+
+
 async def get_streak_stats(db: AsyncSession) -> dict:
     """
-    P4.2: streak and daily-goal stats computed from completed sessions.
+    P4.2: streak and daily-goal stats from the review log, so every rating
+    counts on its study day (also ratings outside a session, ratings of
+    unfinished sessions and offline-replayed ratings).
 
     Args:
         db: Database session
@@ -780,19 +806,8 @@ async def get_streak_stats(db: AsyncSession) -> dict:
         Dictionary with current_streak, longest_streak, reviews_today
         and daily_goal
     """
-    result = await db.execute(select(StudySession).where(StudySession.completed_at.isnot(None)))
-    sessions = result.scalars().all()
-
-    now = utc_now()
-    today = now.date()
-
-    # Reviews per day: a session's day is its study_date if set (the day
-    # its daily-limit counter was last touched), else the day it completed
-    reviews_by_day: dict = {}
-    for session in sessions:
-        day = session.study_date or (session.completed_at or session.started_at).date()
-        reviews_by_day[day] = reviews_by_day.get(day, 0) + (session.cards_reviewed or 0)
-
+    reviews_by_day = await reviews_per_study_day(db)
+    today = study_day(utc_now())
     current, longest = compute_streak(reviews_by_day, today)
 
     return {

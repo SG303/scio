@@ -7,7 +7,9 @@ takes `now` explicitly, so all cases run synchronously against a fixed time.
 
 Rating scale: 1=Again, 2=Hard, 3=Good, 4=Easy.
 Learning steps: [1, 10] minutes, relearning step: [10] minutes.
-EF bounds: [1.3, 3.0]. Rules and reasons: docs/architecture.md ("Scheduling").
+EF bounds: [1.3, 3.0]. Day intervals are due at the start (04:00) of the
+target study day; the tests run with study days in UTC (conftest.py).
+Rules and reasons: docs/architecture.md ("Scheduling").
 """
 
 from datetime import datetime, timedelta, timezone
@@ -24,6 +26,7 @@ from app.services.spaced_repetition import (
     calculate_next_review,
     preview_intervals,
 )
+from app.services.study_day import study_day, study_day_start
 
 NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
 
@@ -56,12 +59,13 @@ def minutes(n):
 
 
 def days(n):
-    return timedelta(days=n)
+    """Wait from NOW until the start (04:00) of the study day n days ahead."""
+    return study_day_start(study_day(NOW) + timedelta(days=n)) - NOW
 
 
 def reviewed_ago(n_days):
     """last_reviewed_at as SQLite returns it: naive UTC."""
-    return (NOW - days(n_days)).replace(tzinfo=None)
+    return (NOW - timedelta(days=n_days)).replace(tzinfo=None)
 
 
 # ============== New / learning ==============
@@ -234,14 +238,19 @@ def _grid():
     return cases
 
 
+def _rank(r):
+    """Order of a result: minute steps before day intervals."""
+    return (0, r.wait) if r.state != "review" else (1, r.interval)
+
+
 class TestInvariants:
     def test_again_hard_good_easy_strictly_increase(self):
         for state, step, interval, ef, last in _grid():
-            waits = [
-                run(state, rating, ef=ef, interval=interval, step=step, last=last).wait
+            ranks = [
+                _rank(run(state, rating, ef=ef, interval=interval, step=step, last=last))
                 for rating in (1, 2, 3, 4)
             ]
-            assert waits[0] < waits[1] < waits[2] < waits[3], (state, interval, ef, last, waits)
+            assert ranks[0] < ranks[1] < ranks[2] < ranks[3], (state, interval, ef, last, ranks)
 
     def test_ef_stays_in_bounds_and_state_valid(self):
         for state, step, interval, ef, last in _grid():

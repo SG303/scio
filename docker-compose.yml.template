@@ -15,5 +15,8 @@ services:
       - ./claude:/app/claude  # Claude Code CLI + sign-in for the Claude subscription
     environment:
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}  # Optional: can also be set in the app
+      # Optional: your time zone. A study day runs from 04:00 to 04:00 local
+      # time (due cards, daily new-card limit, streak). Without it: UTC.
+      # - TZ=Europe/Berlin
     restart: unless-stopped
 

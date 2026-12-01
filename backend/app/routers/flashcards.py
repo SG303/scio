@@ -90,8 +90,10 @@ from app.services.spaced_repetition import (
     get_study_queue,
     new_cards_introduced_today,
     preview_intervals,
+    reviews_per_study_day,
     to_utc,
 )
+from app.services.study_day import study_day, study_day_start
 from app.services.subject_materials import ensure_subject_exists, existing_subject_fronts
 
 router = APIRouter(prefix="/api/flashcards", tags=["flashcards"])
@@ -347,25 +349,15 @@ async def get_flashcard_analytics(db: AsyncSession = Depends(get_db)):
     All values come from SQL COUNT/AVG/GROUP BY — no card or review
     objects are materialized.
     """
-    now = utc_now()
-
-    # Reviews per day for the last 14 days (including today)
+    # Reviews per study day for the last 14 study days (including today)
     days = 14
-    start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
-    result = await db.execute(
-        select(
-            func.date(FlashcardReview.reviewed_at).label("day"),
-            func.count(FlashcardReview.id),
-        )
-        .where(FlashcardReview.reviewed_at >= start)
-        .group_by("day")
-    )
-    counts_by_day = {str(day): count for day, count in result.all()}
+    first_day = study_day(utc_now()) - timedelta(days=days - 1)
+    counts_by_day = await reviews_per_study_day(db, since=study_day_start(first_day))
 
     reviews_per_day = [
         ReviewsPerDay(
-            date=(start + timedelta(days=i)).date().isoformat(),
-            reviews=counts_by_day.get((start + timedelta(days=i)).date().isoformat(), 0),
+            date=(first_day + timedelta(days=i)).isoformat(),
+            reviews=counts_by_day.get(first_day + timedelta(days=i), 0),
         )
         for i in range(days)
     ]
@@ -956,7 +948,7 @@ async def get_study_cards(
     # today's ratings of this deck (single-deck and mixed sessions alike)
     new_cards_reviewed_today = (await new_cards_introduced_today(db, [deck_id])).get(deck_id, 0)
     now = utc_now()
-    study_date = now.date()
+    study_date = study_day(now)
 
     cards = await get_study_queue(
         db,
@@ -1141,6 +1133,7 @@ async def submit_review(
         time_taken_ms=review.time_taken_ms,
         state_before=old_state,
         interval_before=old_interval,
+        reviewed_at=to_utc(now),
     )
     db.add(review_record)
 
@@ -1159,7 +1152,7 @@ async def submit_review(
         # Always stamp the study date so the daily new-card quota resets
         # correctly the next day — even when this session only touched
         # review/relearning cards and no new ones
-        today = now.date()
+        today = study_day(now)
         if session.study_date != today:
             session.new_cards_reviewed_today = 0
         session.study_date = today

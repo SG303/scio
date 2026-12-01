@@ -138,9 +138,10 @@ export default function SessionComplete() {
   // Calculate cards per minute
   const cardsPerMinute = totalSeconds > 0 ? (cardsReviewed / (totalSeconds / 60)).toFixed(1) : '0'
 
-  // Calculate success rate (Good + Easy / Total)
+  // Success rate: every answer you knew (Hard, Good, Easy) out of all
+  // ratings — Hard is a correct answer, only Again is a miss
   const successRate = cardsReviewed > 0
-    ? Math.round(((stats.good + stats.easy) / cardsReviewed) * 100)
+    ? Math.round(((stats.hard + stats.good + stats.easy) / cardsReviewed) * 100)
     : 0
 
   const ratingTotal = stats.again + stats.hard + stats.good + stats.easy

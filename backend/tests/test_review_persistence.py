@@ -1,7 +1,8 @@
 """Regressions for the project review; no production data or AI calls."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import HTTPException
@@ -13,6 +14,7 @@ from app.database import Base
 from app.routers import flashcards, lectures, subjects
 from app.schemas.flashcard import ReviewSubmit
 from app.schemas.lecture import LectureFormatRequest
+from app.services import spaced_repetition, study_day
 
 
 @pytest.fixture
@@ -96,31 +98,29 @@ async def test_export_accepts_unicode_titles(database, format):
 
 
 @pytest.mark.parametrize("rating", [1, 3])
-async def test_midnight_resets_quota_even_for_a_review_card(database, monkeypatch, rating):
-    now = models.utc_now()
-    monkeypatch.setattr(flashcards, "utc_now", lambda: now)
+async def test_daily_new_card_limit_resets_at_the_study_day_rollover(database, monkeypatch, rating):
+    """The quota comes from the review log and resets at 04:00 local time,
+    not at midnight UTC; Again on a new card counts too."""
+    monkeypatch.setattr(study_day, "study_timezone", lambda: ZoneInfo("Europe/Zurich"))
+    # 23:30 in Zurich (22:30 UTC)
+    rated_at = datetime(2026, 11, 30, 22, 30, tzinfo=timezone.utc)
+    monkeypatch.setattr(flashcards, "utc_now", lambda: rated_at)
     async with database() as db:
         deck = models.FlashcardDeck(title="Daily limit")
-        card = models.Flashcard(
-            deck=deck, front="Q", back="A", state="review", interval_days=1, repetitions=1
-        )
-        session = models.StudySession(
-            deck=deck, study_date=(now - timedelta(days=1)).date(), new_cards_reviewed_today=20
-        )
-        db.add_all([card, session])
+        card = models.Flashcard(deck=deck, front="Q", back="A")
+        db.add(card)
         await db.commit()
-        await flashcards.submit_review(
-            card.id, ReviewSubmit(rating=rating), session_id=session.id, db=db
-        )
-        assert session.study_date == now.date()
-        assert session.new_cards_reviewed_today == 0
-        new_card = models.Flashcard(deck=deck, front="New Q", back="A")
-        db.add(new_card)
-        await db.commit()
-        await flashcards.submit_review(
-            new_card.id, ReviewSubmit(rating=3), session_id=session.id, db=db
-        )
-        assert session.new_cards_reviewed_today == 1
+        await flashcards.submit_review(card.id, ReviewSubmit(rating=rating), session_id=None, db=db)
+
+        async def introduced_at(utc_moment):
+            monkeypatch.setattr(spaced_repetition, "utc_now", lambda: utc_moment)
+            return (await spaced_repetition.new_cards_introduced_today(db)).get(deck.id, 0)
+
+        # After midnight UTC and local midnight, still the same study day
+        assert await introduced_at(datetime(2026, 12, 1, 1, 30, tzinfo=timezone.utc)) == 1
+        # 04:00 in Zurich (03:00 UTC): a new study day with the full quota
+        assert await introduced_at(datetime(2026, 12, 1, 2, 59, tzinfo=timezone.utc)) == 1
+        assert await introduced_at(datetime(2026, 12, 1, 3, 0, tzinfo=timezone.utc)) == 0
 
 
 @pytest.mark.parametrize("rating", [1, 2, 3, 4])

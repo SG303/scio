@@ -6,6 +6,31 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Study days follow your time zone: set `TZ` (for example
+  `TZ=Europe/Berlin`) in `docker-compose.yml` or `.env`. A study day runs
+  from 04:00 to 04:00 local time, so studying after midnight still counts
+  for the evening before. Cards due "tomorrow" become due at 04:00, and the
+  daily new-card limit resets then. Without `TZ` everything runs in UTC as
+  before.
+
+### Changed
+
+- The streak and the "reviews today" count on the dashboard now count every
+  rating, also from sessions you left without finishing and from ratings
+  synced after being offline.
+- The success rate after a session counts Hard as a correct answer (Hard,
+  Good and Easy out of all ratings).
+- New cards rated Again now also count towards the daily new-card limit.
+
+### Upgrade notes
+
+- The Docker image now contains `tzdata`. To use local study days, add
+  `TZ=<your zone>` under `environment:` in your `docker-compose.yml` (see
+  the template) and rebuild. Cards already scheduled keep their due time
+  until their next rating.
+
 ## [v0.12.0] - 2026-12-01
 
 ### Changed
