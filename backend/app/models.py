@@ -279,6 +279,11 @@ class FlashcardReview(Base):
 
     reviewed_at = Column(DateTime, default=utc_now, index=True)
 
+    # Random id from the client, so a retried or replayed rating is stored
+    # once (unique index ix_flashcard_reviews_client_review_id; NULL for
+    # old rows and clients that send none)
+    client_review_id = Column(String(64), nullable=True, unique=True, index=True)
+
     # Relationships
     card = relationship("Flashcard", back_populates="reviews")
     session = relationship("StudySession", back_populates="reviews")

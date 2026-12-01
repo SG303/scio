@@ -273,6 +273,8 @@ export interface ReviewResponse {
   next_review_at: string | null
   interval_days: number
   interval_previews?: IntervalPreviews | null
+  // The rating was already stored (same client_review_id): nothing changed
+  duplicate?: boolean
 }
 
 export interface DeckStats {

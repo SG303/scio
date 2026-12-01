@@ -135,7 +135,7 @@ export default function SessionComplete() {
   const seconds = totalSeconds % 60
   const timeString = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`
 
-  // Calculate cards per minute
+  // Reviews per minute
   const cardsPerMinute = totalSeconds > 0 ? (cardsReviewed / (totalSeconds / 60)).toFixed(1) : '0'
 
   // Success rate: every answer you knew (Hard, Good, Easy) out of all
@@ -158,12 +158,13 @@ export default function SessionComplete() {
           <p className="mt-1 truncate text-sm text-muted-foreground">{deckTitle}</p>
         </div>
 
-        {/* Summary: cards reviewed and rating breakdown */}
+        {/* Summary: reviews (a card in learning can count several times)
+            and rating breakdown */}
         <div className="rounded-xl border bg-card p-5 sm:p-6">
           <div className="flex items-baseline gap-2">
             <span className="text-5xl font-semibold tabular-nums tracking-tight">{cardsReviewed}</span>
             <span className="text-sm text-muted-foreground">
-              card{cardsReviewed !== 1 ? 's' : ''} reviewed
+              review{cardsReviewed !== 1 ? 's' : ''}
             </span>
           </div>
 
@@ -209,7 +210,7 @@ export default function SessionComplete() {
             <dd className="mt-0.5 font-semibold tabular-nums">{timeString}</dd>
           </div>
           <div className="px-3 py-4">
-            <dt className="text-xs text-muted-foreground">Cards/min</dt>
+            <dt className="text-xs text-muted-foreground">Reviews/min</dt>
             <dd className="mt-0.5 font-semibold tabular-nums">{cardsPerMinute}</dd>
           </div>
           <div className="px-3 py-4">

@@ -484,14 +484,27 @@ export const flashcardsApi = {
         : `/flashcards/decks/${deckId}/study`
     ),
   
-  submitReview: (cardId: number, rating: number, timeTakenMs?: number, sessionId?: number) =>
+  submitReview: (
+    cardId: number,
+    rating: number,
+    timeTakenMs?: number,
+    sessionId?: number,
+    // clientReviewId makes retries and replays idempotent; reviewedAt (ISO)
+    // dates an offline rating back to when it was given
+    extra: { clientReviewId?: string; reviewedAt?: string } = {},
+  ) =>
     fetchApi<ReviewResponse>(
       sessionId
         ? `/flashcards/cards/${cardId}/review?session_id=${sessionId}`
         : `/flashcards/cards/${cardId}/review`,
       {
         method: 'POST',
-        body: JSON.stringify({ rating, time_taken_ms: timeTakenMs }),
+        body: JSON.stringify({
+          rating,
+          time_taken_ms: timeTakenMs,
+          client_review_id: extra.clientReviewId,
+          reviewed_at: extra.reviewedAt,
+        }),
       }
     ),
   

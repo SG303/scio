@@ -6,6 +6,38 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Cards you are still learning come back in the same session: rate a card
+  "Again" and it returns after a minute, between the other cards. When only
+  such cards are left, they are shown a few minutes early (marked "Early")
+  instead of ending the session.
+- Ratings that could not be synced show a notice on the dashboard and in
+  the study view, with "Sync now". After several failed tries you can try
+  again or discard them.
+
+### Changed
+
+- The study view and the session summary count reviews instead of cards,
+  because a card can now come up more than once.
+- Ratings are saved exactly once, even if a save is retried, sent twice on
+  a flaky connection or replayed after being offline. Offline ratings are
+  scheduled from the time you gave them.
+
+### Fixed
+
+- A card rated "Again" while offline and then rated again online no longer
+  loses the "Again".
+- A resumed session with nothing left to study is closed instead of being
+  offered again.
+- If the browser cannot store a rating offline (storage full or blocked),
+  the study view says so instead of losing it.
+
+### Upgrade notes
+
+- A startup migration adds the column `client_review_id` and a unique index
+  to `flashcard_reviews`. Existing reviews are unchanged.
+
 ## [v0.13.0] - 2026-12-01
 
 ### Added

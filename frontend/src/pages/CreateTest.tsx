@@ -23,6 +23,7 @@ import { LanguageSelect } from '@/components/LanguageSelect'
 import { toast } from '@/components/Toaster'
 import { QUESTION_COUNT_OPTIONS, CHOICES_COUNT_OPTIONS, DEFAULT_NUM_QUESTIONS, DEFAULT_NUM_CHOICES, queryKeys } from '@/lib/constants'
 import type { SubjectListItem, TestConfig } from '@/types'
+import { randomId } from '@/lib/randomId'
 
 const NO_TEMPLATE = 'none'
 
@@ -184,11 +185,7 @@ function CreateTestWizard({
     setIsGenerating(true)
 
     // P6.2: token lets the backend report batch progress while we wait
-    // Not crypto.randomUUID(): it only exists in secure contexts (HTTPS or
-    // localhost) and Scio is also opened via plain http://<LAN/Tailscale IP>
-    const progressToken = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-      b.toString(16).padStart(2, '0')
-    ).join('')
+    const progressToken = randomId()
     startProgress(progressToken)
     const abortController = new AbortController()
     generationAbortRef.current = abortController
