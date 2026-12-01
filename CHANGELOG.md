@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.13.0] - 2026-12-01
+
 ### Added
 
 - Study days follow your time zone: set `TZ` (for example
