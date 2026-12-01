@@ -57,6 +57,8 @@ from app.schemas.flashcard import (
     GenerateFlashcardsResponse,
     GlobalStats,
     ImportCardsResult,
+    PracticeCounts,
+    PracticeResponse,
     ReviewResponse,
     ReviewsPerDay,
     ReviewSubmit,
@@ -81,6 +83,12 @@ from app.services.flashcard_generator import (
     generate_flashcards,
 )
 from app.services.lecture_sources import load_lecture_sources
+from app.services.practice import (
+    PracticeFilter,
+    lapse_counts,
+    needs_attention,
+    practice_cards,
+)
 from app.services.spaced_repetition import (
     calculate_next_review,
     clamp_reviewed_at,
@@ -193,6 +201,26 @@ async def get_deck_stats_map(db: AsyncSession, decks: list[FlashcardDeck]) -> di
             "mastered_cards": mastered_by_deck.get(deck.id, 0),
         }
     return stats_map
+
+
+def _study_card(
+    card: Flashcard,
+    lapses: dict[int, int],
+    now: datetime | None,
+    deck_title: str | None = None,
+) -> FlashcardStudyResponse:
+    """A card for the study or practice view; `now` None = no previews (practice)."""
+    card_lapses = lapses.get(card.id, 0)
+    return FlashcardStudyResponse(
+        id=card.id,
+        front=card.front,
+        back=card.back,
+        state=card.state,
+        deck_title=deck_title,
+        interval_previews=preview_intervals(card, now) if now is not None else None,
+        lapses=card_lapses,
+        needs_attention=needs_attention(card, card_lapses),
+    )
 
 
 # ============== Deck Endpoints ==============
@@ -775,8 +803,17 @@ async def list_cards(deck_id: int, db: AsyncSession = Depends(get_db)):
         select(Flashcard).where(Flashcard.deck_id == deck_id).order_by(Flashcard.created_at.desc())
     )
     cards = result.scalars().all()
+    lapses = await lapse_counts(db, deck_ids=[deck_id])
 
-    return [FlashcardResponse.model_validate(c) for c in cards]
+    return [
+        FlashcardResponse.model_validate(c).model_copy(
+            update={
+                "lapses": lapses.get(c.id, 0),
+                "needs_attention": needs_attention(c, lapses.get(c.id, 0)),
+            }
+        )
+        for c in cards
+    ]
 
 
 @router.post("/decks/{deck_id}/cards", response_model=FlashcardResponse)
@@ -952,19 +989,12 @@ async def get_study_cards(
         new_card_order=deck.new_card_order,
     )
 
+    lapses = await lapse_counts(db, card_ids=[c.id for c in cards])
+
     return StudyQueueResponse(
         deck_id=deck_id,
         total_cards=len(cards),
-        cards=[
-            FlashcardStudyResponse(
-                id=c.id,
-                front=c.front,
-                back=c.back,
-                state=c.state,
-                interval_previews=preview_intervals(c, now),
-            )
-            for c in cards
-        ],
+        cards=[_study_card(c, lapses, now) for c in cards],
     )
 
 
@@ -1023,21 +1053,12 @@ async def get_mixed_study_cards(
     cards = await get_mixed_study_queue(db, decks)
     now = utc_now()
     titles = {deck.id: deck.title for deck in decks}
+    lapses = await lapse_counts(db, card_ids=[c.id for c in cards])
 
     return StudyQueueResponse(
         deck_id=None,
         total_cards=len(cards),
-        cards=[
-            FlashcardStudyResponse(
-                id=c.id,
-                front=c.front,
-                back=c.back,
-                state=c.state,
-                deck_title=titles[c.deck_id],
-                interval_previews=preview_intervals(c, now),
-            )
-            for c in cards
-        ],
+        cards=[_study_card(c, lapses, now, titles[c.deck_id]) for c in cards],
     )
 
 
@@ -1050,6 +1071,61 @@ async def get_mixed_incomplete_session_info(
     decks = await _load_mixed_decks(db, deck_ids)
     session = await get_incomplete_session(db, None, deck_ids=[d.id for d in decks])
     return _incomplete_session_info(session)
+
+
+# ============== Practice (read-only) ==============
+
+
+async def _load_practice_decks(db: AsyncSession, deck_ids: list[int]) -> dict[int, str]:
+    """Deck id -> title of the practice decks, by id; 404 if one is missing."""
+    unique_ids = sorted(set(deck_ids))
+    result = await db.execute(
+        select(FlashcardDeck.id, FlashcardDeck.title)
+        .where(FlashcardDeck.id.in_(unique_ids))
+        .order_by(FlashcardDeck.id)
+    )
+    titles = dict(result.all())
+    if len(titles) != len(unique_ids):
+        raise HTTPException(status_code=404, detail="Deck not found")
+    return titles
+
+
+@router.get("/practice/counts", response_model=PracticeCounts)
+async def get_practice_counts(
+    deck_ids: list[int] = Query(..., description="Decks to practice (one or more)"),
+    days: int = Query(7, ge=1, le=30, description="Due soon: due within this many days"),
+    db: AsyncSession = Depends(get_db),
+):
+    """How many cards each practice filter would pick (read-only)."""
+    titles = await _load_practice_decks(db, deck_ids)
+    _, by_filter = await practice_cards(db, list(titles), utc_now(), days)
+    return PracticeCounts(
+        all=len(by_filter["all"]),
+        weak=len(by_filter["weak"]),
+        due_soon=len(by_filter["due_soon"]),
+        days=days,
+    )
+
+
+@router.get("/practice", response_model=PracticeResponse)
+async def get_practice_cards(
+    deck_ids: list[int] = Query(..., description="Decks to practice (one or more)"),
+    filter: PracticeFilter = Query("all", description="all | weak | due_soon"),
+    days: int = Query(7, ge=1, le=30, description="Due soon: due within this many days"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cards for a practice round. Read-only: practice never changes a schedule."""
+    titles = await _load_practice_decks(db, deck_ids)
+    lapses, by_filter = await practice_cards(db, list(titles), utc_now(), days)
+    mixed = len(titles) > 1
+    return PracticeResponse(
+        deck_ids=list(titles),
+        filter=filter,
+        cards=[
+            _study_card(c, lapses, None, titles[c.deck_id] if mixed else None)
+            for c in by_filter[filter]
+        ],
+    )
 
 
 async def _review_by_client_id(

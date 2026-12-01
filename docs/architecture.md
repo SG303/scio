@@ -115,6 +115,27 @@ AGENTS.md.
   starts hidden. Progress and the summary count reviews, not cards. A
   session with nothing to study is completed right away, so it is not
   offered for resuming again.
+- **Practice mode and problem cards (`services/practice.py`):** a practice
+  round (`/flashcards/practice?decks=1,2&filter=weak`, page
+  `PracticeSession.tsx`) works for one or more decks and is **read-only**:
+  `GET /api/flashcards/practice` and `.../practice/counts` write no card,
+  review or session, ratings stay in the browser (`lib/practice.ts`), and
+  there is no offline cache. Filters: all cards (new ones included), weak
+  (learning/relearning, or at least 2 lapses; new cards never) and due soon
+  (seen before and due by the start of the study day `days` ahead, default
+  7, overdue included). The order is shuffled in the browser. Again puts
+  the card back after 3 other cards (or last); Hard, Good and Easy finish
+  it, because Hard counts as known (as in the success rate). Known side
+  effect: practising a card shortly before it is due makes the real review
+  easier, so that rating can give a slightly longer interval than earned.
+  A lapse is a rating Again with `state_before = 'review'` (Again while
+  relearning is not counted again), counted per card from
+  `flashcard_reviews` with one `GROUP BY`, so there is no lapse column.
+  A card with 4+ lapses is a problem card (`needs_attention` in the card
+  list and the study queue) until it is back at a 21+ day review interval:
+  cards store no edit time, so editing cannot reset the count. Problem
+  cards are only flagged, never suspended or skipped. Practice ratings are
+  not in the review log, so they never count as lapses.
 - **Mixed study sessions:** one session can cover several decks
   (`StudySession.deck_ids`, `deck_id` stays NULL; route
   `/flashcards/study?decks=1,2`). Decks are never merged: cards keep their

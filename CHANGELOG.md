@@ -6,6 +6,20 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Practice mode: go through the cards of a deck, or of several ticked
+  decks, without changing when they are due. Pick all cards, weak cards
+  (still learning or forgotten at least twice) or cards due in the next 7
+  days. Cards rated "Again" come back a few cards later; the summary lists
+  them for editing or another round. Available from the deck page, the
+  deck list and the "All caught up" screen, also when nothing is due.
+- Problem cards: a card forgotten 4 or more times after you had learned it
+  gets a "Needs attention" badge in the card list (with a filter) and a
+  hint in the study view, so you can reword or split it. The badge goes
+  away once the card is stable again (21+ day interval). Cards are never
+  suspended automatically.
+
 ## [v0.14.0] - 2026-12-01
 
 ### Added

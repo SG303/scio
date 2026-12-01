@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { Plus, Layers, Trash2, BookOpen, FolderOpen, Shuffle } from 'lucide-react'
+import { Plus, Layers, Trash2, BookOpen, FolderOpen, Shuffle, Target } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { QueryState } from '@/components/QueryState'
 import { PageHeader, SectionHeader } from '@/components/PageHeader'
@@ -24,13 +24,15 @@ import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { queryKeys } from '@/lib/constants'
 import { mixedStudyPath } from '@/lib/studyTarget'
+import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
 
 export default function FlashcardDecks() {
   const queryClient = useQueryClient()
   const [deletingDeckId, setDeletingDeckId] = useState<number | null>(null)
   const [assigning, setAssigning] = useState<AssignTarget | null>(null)
-  // Decks ticked for a mixed study session
+  // Decks ticked for a mixed study session or practice round
   const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [showPracticeDialog, setShowPracticeDialog] = useState(false)
   const navigate = useNavigate()
 
   const { data: decks = [], isLoading, error, refetch } = useQuery({
@@ -62,11 +64,13 @@ export default function FlashcardDecks() {
     }
   }
 
-  const studiableDecks = decks.filter(deckIsStudiable)
-  // Only decks that still have something to study count as selected
-  const selectedDecks = studiableDecks.filter((d) => selectedIds.includes(d.id))
-  const canMix = studiableDecks.length >= 2
-  const selectedCardCount = selectedDecks.reduce((sum, d) => sum + deckStudyCount(d), 0)
+  // Any deck with cards can be ticked (practice works without due cards);
+  // studying together only takes the ticked decks with something due
+  const selectableDecks = decks.filter((d) => d.total_cards > 0)
+  const selectedDecks = selectableDecks.filter((d) => selectedIds.includes(d.id))
+  const selectedStudiable = selectedDecks.filter(deckIsStudiable)
+  const canMix = selectableDecks.length >= 2
+  const selectedCardCount = selectedStudiable.reduce((sum, d) => sum + deckStudyCount(d), 0)
 
   const toggleSelected = (deckId: number) => {
     setSelectedIds((ids) =>
@@ -123,24 +127,46 @@ export default function FlashcardDecks() {
                   <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
                     Clear
                   </Button>
-                  <Button
-                    size="sm"
-                    disabled={selectedDecks.length < 2}
-                    title={selectedDecks.length < 2 ? 'Tick at least one more deck' : undefined}
-                    onClick={() => navigate(mixedStudyPath(selectedDecks.map((d) => d.id)))}
-                  >
-                    <Shuffle className="h-4 w-4 mr-2" />
-                    {selectedDecks.length < 2 ? (
-                      'Tick one more deck'
-                    ) : (
-                      <>
-                        <span className="sm:hidden">Study together ({selectedCardCount})</span>
-                        <span className="hidden sm:inline">
-                          Study {selectedDecks.length} decks together ({selectedCardCount})
-                        </span>
-                      </>
-                    )}
-                  </Button>
+                  {selectedDecks.length < 2 ? (
+                    <Button size="sm" disabled title="Tick at least one more deck">
+                      Tick one more deck
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-primary/40 text-primary hover:bg-primary/5 hover:text-primary"
+                        onClick={() => setShowPracticeDialog(true)}
+                      >
+                        <Target className="h-4 w-4 mr-2" />
+                        Practice
+                        <span className="hidden sm:inline">&nbsp;together</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={selectedStudiable.length < 2}
+                        title={
+                          selectedStudiable.length < 2
+                            ? 'At least two of the ticked decks need cards due'
+                            : undefined
+                        }
+                        onClick={() => navigate(mixedStudyPath(selectedStudiable.map((d) => d.id)))}
+                      >
+                        <Shuffle className="h-4 w-4 mr-2" />
+                        {selectedStudiable.length < 2 ? (
+                          'Study together'
+                        ) : (
+                          <>
+                            <span className="sm:hidden">Study ({selectedCardCount})</span>
+                            <span className="hidden sm:inline">
+                              Study {selectedStudiable.length} decks together ({selectedCardCount})
+                            </span>
+                          </>
+                        )}
+                      </Button>
+                    </>
+                  )}
                 </div>
               )
             }
@@ -163,17 +189,17 @@ export default function FlashcardDecks() {
                     <label
                       className={cn(
                         'relative z-10 -m-2 flex shrink-0 items-center p-2',
-                        studiable ? 'cursor-pointer' : 'cursor-not-allowed opacity-40'
+                        deck.total_cards > 0 ? 'cursor-pointer' : 'cursor-not-allowed opacity-40'
                       )}
-                      title={studiable ? undefined : 'Nothing due in this deck'}
+                      title={deck.total_cards > 0 ? undefined : 'No cards in this deck'}
                     >
                       <input
                         type="checkbox"
                         className="h-4 w-4 accent-primary disabled:cursor-not-allowed"
-                        checked={studiable && selectedIds.includes(deck.id)}
-                        disabled={!studiable}
+                        checked={deck.total_cards > 0 && selectedIds.includes(deck.id)}
+                        disabled={deck.total_cards === 0}
                         onChange={() => toggleSelected(deck.id)}
-                        aria-label={`Study ${deck.title} together with other decks`}
+                        aria-label={`Study or practice ${deck.title} together with other decks`}
                       />
                     </label>
                   )}
@@ -275,6 +301,12 @@ export default function FlashcardDecks() {
       )}
 
       <AssignSubjectDialog target={assigning} subjects={subjects} onClose={() => setAssigning(null)} />
+
+      <PracticeDialog
+        deckIds={selectedDecks.map((d) => d.id)}
+        open={showPracticeDialog && selectedDecks.length >= 2}
+        onOpenChange={setShowPracticeDialog}
+      />
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deletingDeckId !== null} onOpenChange={() => setDeletingDeckId(null)}>
