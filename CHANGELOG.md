@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.15.0] - 2026-12-01
+
 ### Added
 
 - Practice mode: go through the cards of a deck, or of several ticked
