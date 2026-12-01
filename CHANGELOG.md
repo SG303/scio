@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.12.0] - 2026-12-01
+
 ### Changed
 
 - The rating buttons in the study view now show when you will see the card
