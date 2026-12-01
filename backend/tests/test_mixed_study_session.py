@@ -112,7 +112,8 @@ async def test_mixed_session_can_be_resumed_only_for_the_same_decks(db):
     assert other["has_incomplete_session"] is False
     assert single["has_incomplete_session"] is False
 
-    # Resuming leaves out the card already rated in this session
+    # Resuming leaves out the card already rated in this session: it is in
+    # its 10-minute learning step, not due yet
     resumed = await flashcards.get_mixed_study_cards(
         deck_ids=[a.id, b.id], session_id=session.id, db=db
     )

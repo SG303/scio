@@ -67,15 +67,54 @@ AGENTS.md.
   and `next_review_at` would look shorter for cards shown later. A card
   counts as mastered at an interval of 21+ days, regardless of EF.
 - **Offline study (P6.4): localStorage queue.** A deck's study queue is
-  mirrored to `localStorage` on load; ratings given offline go into a queue
-  (`lib/offlineQueue.ts`) and are replayed **in order** on the `online` event
-  (last rating wins, SM-2 order is preserved). HTTP errors while replaying
-  (e.g. 404 for a deleted card) are dropped, network errors stay queued. The
-  localStorage queue only applies when the device is **online** but the server
-  is unreachable (e.g. Tailscale down); when the device itself is offline,
-  TanStack Query pauses the rating request and resumes it once the connection
-  is back, so the local queue is not used (behaviour unchanged, confirmed by a
-  manual test).
+  mirrored to `localStorage` on load (if the browser refuses, the session
+  says it cannot continue offline). Ratings that cannot reach the server go
+  into a queue (`lib/offlineQueue.ts`) and are replayed **in order** (on
+  mount, on the `online` event and app-wide in `App.tsx`). Every rating
+  carries a random `client_review_id` (`lib/randomId.ts`, via
+  `crypto.getRandomValues`; never `crypto.randomUUID()`, which only exists
+  on HTTPS/localhost) and, when replayed, its `reviewed_at`. While the queue
+  is not empty, a new rating first triggers a flush and is queued behind the
+  old entries if that does not empty it (`saveRating`): a live rating must
+  never overtake a queued one. The old "drop the queued entries of a card
+  after a live rating" rule lost lapses (offline Again, then live Good) and
+  is gone; entries are only removed by their id. Replay errors: network
+  errors stop the flush; 5xx/429 stop it too and count an attempt, after 5
+  attempts the automatic sync waits and `PendingReviewsNotice` (study page,
+  dashboard) offers "Try again" or, after a confirmation, "Discard"; a 400
+  for a completed session is resent without the session; other 4xx (404
+  deleted card, 409, 422) are permanent and dropped. If the browser refuses
+  to queue a rating, the save-error banner says so. A replayed card that
+  comes back in the same session has no previews (buttons show "—"). The
+  localStorage queue only applies when the device is **online** but the
+  server is unreachable (e.g. Tailscale down); when the device itself is
+  offline, TanStack Query pauses the rating request and resumes it once the
+  connection is back.
+- **Idempotent ratings:** `flashcard_reviews.client_review_id` (unique index
+  `ix_flashcard_reviews_client_review_id`, migration
+  `add_review_idempotency.py`; NULL for old rows). `submit_review` checks
+  the id before the session checks, so a replay after the session was
+  completed is still recognised; a repeat returns the card's current state
+  with `duplicate: true` and changes nothing; the same id for another card
+  is a 409. Two concurrent requests with one id both pass the check: the
+  unique index rejects the second insert, which is rolled back and answered
+  as a duplicate. `reviewed_at` is clamped to [previous rating or now − 30
+  days, now] and never rejected, so a wrong device clock cannot lose a
+  replay; the rating is scheduled from that time (previews from the real
+  time).
+- **In-session learning loop (`lib/sessionQueue.ts`):** the server queue
+  is due learning/relearning cards first, then due review cards, then new
+  cards (no interleaving). It no longer filters out cards rated earlier in
+  the session (`cards_studied_json` only feeds the resume prompt and ghost
+  detection): such cards are either not due or due again on purpose. In
+  the browser, a card still in a learning or relearning step after a rating
+  waits until its `next_review_at` and then comes before the queue; when
+  the queue is empty, waiting cards are shown ahead of time with an "Early"
+  hint (Anki's learn ahead, no countdown). The session ends when nothing is
+  left. The card's React key is `id-attempt`, so a card shown twice in a row
+  starts hidden. Progress and the summary count reviews, not cards. A
+  session with nothing to study is completed right away, so it is not
+  offered for resuming again.
 - **Mixed study sessions:** one session can cover several decks
   (`StudySession.deck_ids`, `deck_id` stays NULL; route
   `/flashcards/study?decks=1,2`). Decks are never merged: cards keep their

@@ -189,6 +189,14 @@ class ReviewSubmit(BaseModel):
     time_taken_ms: int | None = Field(
         None, ge=0, description="Time taken to answer in milliseconds"
     )
+    # Random id per rating: a retry or offline replay with the same id is
+    # stored once and answered with the card's current state
+    client_review_id: str | None = Field(
+        None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
+    # When the rating was given (offline replays). Clamped by the server to
+    # [last review or now - 30 days, now]; never rejected.
+    reviewed_at: datetime | None = None
 
 
 class ReviewResponse(BaseModel):
@@ -201,6 +209,9 @@ class ReviewResponse(BaseModel):
     interval_days: int
     # Previews for rating the card again from its new state
     interval_previews: dict[int, IntervalPreview] | None = None
+    # True if this client_review_id was already stored: nothing changed,
+    # the fields above are the card's current state
+    duplicate: bool = False
 
 
 # ============== Study Session Schemas ==============

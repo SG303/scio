@@ -28,6 +28,7 @@ from app.migrations.add_language_columns import migrate as migrate_language_colu
 from app.migrations.add_lecture_formatting import migrate as migrate_lecture_formatting
 from app.migrations.add_lecture_sources import migrate as migrate_lecture_sources
 from app.migrations.add_new_card_order import migrate as migrate_new_card_order
+from app.migrations.add_review_idempotency import migrate as migrate_review_idempotency
 from app.migrations.add_session_deck_ids import migrate as migrate_session_deck_ids
 from app.migrations.add_subjects_table import migrate as migrate_subjects_table
 from app.migrations.add_template_fields import migrate as migrate_template_fields
@@ -73,6 +74,7 @@ async def lifespan(app: FastAPI):
     migrate_new_card_order()
     migrate_session_deck_ids()
     migrate_flashcard_explanation()
+    migrate_review_idempotency()
 
     # Seed default AI models
     async with async_session() as db:

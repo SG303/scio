@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { FlashcardStudy } from '@/components/flashcards/FlashcardStudy'
 import { ExplanationPanel } from '@/components/flashcards/ExplanationPanel'
 import { EditCardDialog, type CardContent } from '@/components/flashcards/EditCardDialog'
+import { PendingReviewsNotice } from '@/components/flashcards/PendingReviewsNotice'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { flashcardsApi } from '@/services/api'
 import { cn, parseApiDate } from '@/lib/utils'
@@ -16,21 +17,41 @@ import { incompleteSessionQueryOptions, queryKeys, studyQueueQueryOptions } from
 import { ratingStyles } from '@/lib/studyColors'
 import { parseStudyTarget, studyTargetApi, studyTargetKey, studyTargetPath } from '@/lib/studyTarget'
 import {
+  advanceStudy,
+  requeueAfterRating,
+  startStudy,
+  studyCardKey,
+  type StudyState,
+  type WaitingCard,
+} from '@/lib/sessionQueue'
+import {
   cacheStudyQueue,
   getCachedStudyQueue,
   flushOfflineReviews,
   isNetworkError,
   canStartOfflineStudy,
-  queueOfflineReview,
-  removeQueuedReviews,
+  newClientReviewId,
+  OfflineStorageError,
+  saveRating,
+  type RatingInput,
 } from '@/lib/offlineQueue'
+import type { ReviewResponse, StudyQueueResponse } from '@/types'
 
 // P2.2: a review that failed to save — offered to the user with a retry
-// button for exactly this card and rating
+// button for exactly this card and rating. The retry reuses the rating's
+// client id, so a first attempt that did reach the server is not stored twice.
 type SaveError = {
   cardId: number
   rating: 1 | 2 | 3 | 4
+  clientReviewId: string
+  ratedAt: number
+  timeTakenMs: number
+  // server: an HTTP error; storage: offline and the browser refused to keep it
+  reason: 'server' | 'storage'
 }
+
+// The loaded queue, plus whether the offline copy could be stored
+type LoadedQueue = StudyQueueResponse & { offlineCacheFailed?: boolean }
 
 // P5.2: single source of truth for the rating → stats-key mapping
 export type SessionStats = { again: number; hard: number; good: number; easy: number }
@@ -59,7 +80,7 @@ export default function StudySession() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
-  const [currentIndex, setCurrentIndex] = useState(0)
+  const [study, setStudy] = useState<StudyState | null>(null)
   const [sessionId, setSessionId] = useState<number | null>(null)
   const [pendingSessionId, setPendingSessionId] = useState<number | null>(null)
   const [showResumePrompt, setShowResumePrompt] = useState(false)
@@ -120,9 +141,10 @@ export default function StudySession() {
     cardStartTime.current = Date.now()
   }, [])
 
+  const currentKey = study ? studyCardKey(study) : null
   useEffect(() => {
     cardAreaRef.current?.scrollTo({ top: 0 })
-  }, [currentIndex])
+  }, [currentKey])
 
   // Check for incomplete session.
   // P2.1: isLoading is exposed — a new session must never start while this
@@ -230,14 +252,13 @@ export default function StudySession() {
   } = useQuery({
     ...studyQueueQueryOptions,
     queryKey: queryKeys.studyQueue(targetKey, sessionId),
-    queryFn: () => studyTargetApi.studyQueue(target!, sessionId || undefined),
+    queryFn: async (): Promise<LoadedQueue> => {
+      const queue = await studyTargetApi.studyQueue(target!, sessionId || undefined)
+      // P6.4: mirror the queue for offline studying
+      return { ...queue, offlineCacheFailed: !cacheStudyQueue(targetKey!, queue) }
+    },
     enabled: !!target && !!sessionId,
   })
-
-  // P6.4: cache queue / offline fallback
-  useEffect(() => {
-    if (studyQueue && targetKey) cacheStudyQueue(targetKey, studyQueue)
-  }, [studyQueue, targetKey])
 
   // A failed queue load with a cached copy, or a fresh offline launch with a
   // failed session check, can both use the cached queue.
@@ -249,6 +270,12 @@ export default function StudySession() {
       ? cachedQueue
       : null
   )
+
+  // The session loop starts once, from the first queue that is available;
+  // later refetches never reshuffle a running session
+  if (effectiveQueue && study === null) {
+    setStudy(startStudy(effectiveQueue.cards))
+  }
 
   // Fetch deck info for title
   const { data: deck } = useQuery({
@@ -271,15 +298,9 @@ export default function StudySession() {
 
   // Submit review mutation
   const reviewMutation = useMutation({
-    mutationFn: ({
-      cardId,
-      rating,
-      timeTakenMs,
-    }: {
-      cardId: number
-      rating: 1 | 2 | 3 | 4
-      timeTakenMs: number
-    }) => flashcardsApi.submitReview(cardId, rating, timeTakenMs, sessionId || undefined),
+    // Live if possible, else (or while older ratings are still queued)
+    // through the offline queue — see saveRating
+    mutationFn: (input: RatingInput) => saveRating(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
       // The streak counts every rating from the review log
@@ -347,56 +368,62 @@ export default function StudySession() {
   }
 
   // Handle rating.
-  // P2.2: a failed submitReview must not freeze the session — the card
-  // becomes interactive again and an inline retry banner appears instead.
+  // P2.2: a failed save must not freeze the session — the card becomes
+  // interactive again and an inline retry banner appears instead.
   const handleRate = async (rating: 1 | 2 | 3 | 4) => {
-    if (!effectiveQueue || currentIndex >= effectiveQueue.cards.length || isTransitioning) return
+    const card = study?.current?.card
+    if (!study || !card || isTransitioning) return
     if (exitRequestedRef.current) return // M4: no writes after exit
 
-    const card = effectiveQueue.cards[currentIndex]
-    const timeTakenMs = nowMs() - cardStartTime.current
+    // A retry of a failed save (button or same rating again) keeps its id,
+    // time and timing
+    const retry = saveError?.cardId === card.id && saveError.rating === rating ? saveError : null
+    const clientReviewId = retry?.clientReviewId ?? newClientReviewId()
+    const ratedAt = retry?.ratedAt ?? nowMs()
+    const timeTakenMs = retry?.timeTakenMs ?? ratedAt - cardStartTime.current
 
     // Start transition animation
     setIsTransitioning(true)
 
-    // Submit review
+    let response: ReviewResponse | null = null
     try {
-      const response = await reviewMutation.mutateAsync({
+      const outcome = await reviewMutation.mutateAsync({
         cardId: card.id,
         rating,
         timeTakenMs,
+        sessionId: sessionId ?? null,
+        clientReviewId,
+        ratedAt,
       })
-      // P2.3: show the real SM-2 interval for this card after rating
-      setNextReviewHint(
-        formatNextReview(response.new_state, response.next_review_at, response.interval_days, nowMs()),
-      )
-      setIsOffline(false)
-      // P6.4: this card was rated live — a stale offline queue entry for
-      // it would re-apply an older rating on flush, so drop it
-      removeQueuedReviews([card.id])
-    } catch (err) {
-      if (isNetworkError(err)) {
-        // P6.4: offline — remember the rating locally and continue
-        // studying; it is replayed in order once the connection returns
-        queueOfflineReview({
-          cardId: card.id,
-          rating,
-          timeTakenMs,
-          sessionId: sessionId ?? null,
-        })
+      if (outcome.status === 'saved') {
+        response = outcome.response
+        // P2.3: show the real interval for this card after rating
+        setNextReviewHint(
+          formatNextReview(response.new_state, response.next_review_at, response.interval_days, nowMs()),
+        )
+        setIsOffline(false)
+      } else {
+        // P6.4: kept on this device and replayed in order later
         setIsOffline(true)
         setNextReviewHint(null)
-      } else {
-        // Review not saved — unfreeze the card and offer a retry for exactly
-        // this card; the rating is only counted once it was actually saved
-        setIsTransitioning(false)
-        setSaveError({ cardId: card.id, rating })
-        return
       }
+    } catch (err) {
+      // Not saved — unfreeze the card and offer a retry for exactly this
+      // card; the rating is only counted once it was actually saved
+      setIsTransitioning(false)
+      setSaveError({
+        cardId: card.id,
+        rating,
+        clientReviewId,
+        ratedAt,
+        timeTakenMs,
+        reason: err instanceof OfflineStorageError ? 'storage' : 'server',
+      })
+      return
     }
 
     setSaveError(null)
-    await advanceAfterRating(rating)
+    await advanceAfterRating(study, rating, requeueAfterRating(card, rating, response, nowMs()))
   }
 
   // P2.2: retry the failed review — resends the same card and rating
@@ -405,10 +432,14 @@ export default function StudySession() {
     handleRate(saveError.rating)
   }
 
-  // Post-rating flow: stats, animation, next card or session completion
-  const advanceAfterRating = async (rating: 1 | 2 | 3 | 4) => {
-    if (!effectiveQueue) return
-
+  // Post-rating flow: stats, animation, next card or session completion.
+  // `state` is the loop as it was when the rating was given (no other
+  // change can happen while the card is transitioning).
+  const advanceAfterRating = async (
+    state: StudyState,
+    rating: 1 | 2 | 3 | 4,
+    requeued: WaitingCard | null,
+  ) => {
     // Update local stats
     setSessionStats((prev) => ({
       ...prev,
@@ -425,9 +456,10 @@ export default function StudySession() {
     // already completed the session, stop here
     if (exitRequestedRef.current) return
 
-    // Move to next card or complete session
-    if (currentIndex + 1 >= effectiveQueue.cards.length) {
-      // Session complete
+    const next = advanceStudy(state, requeued, nowMs())
+
+    if (!next) {
+      // Session complete: every card left is scheduled for a later day
       const totalTimeMs = Date.now() - sessionStartTime.current
 
       if (sessionId) {
@@ -456,7 +488,7 @@ export default function StudySession() {
             deckId: deckId ? parseInt(deckId) : undefined,
             deckTitle: sessionTitle,
             studyPath: target ? studyTargetPath(target) : undefined,
-            cardsReviewed: effectiveQueue.cards.length,
+            cardsReviewed: state.reviewsDone + 1,
             stats: {
               ...sessionStats,
               [ratingStatsKey(rating)]: sessionStats[ratingStatsKey(rating)] + 1,
@@ -466,7 +498,10 @@ export default function StudySession() {
         },
       )
     } else {
-      setCurrentIndex((prev) => prev + 1)
+      setStudy(next)
+      // The explanation shows the answer: never open on the next card,
+      // even when it is the same card again
+      setPanelOpen(false)
       cardStartTime.current = Date.now()
       // Reset transition state after a brief delay for enter animation
       transitionTimeoutRef.current = setTimeout(() => setIsTransitioning(false), 50)
@@ -498,12 +533,26 @@ export default function StudySession() {
     navigate(backPath)
   }
 
+  // Nothing to study (e.g. a resumed session whose cards are all done):
+  // close the session right away, so it is not offered for resuming again
+  const emptySessionClosed = useRef(false)
+  const { mutate: completeSession } = completeSessionMutation
+  const nothingToStudy = study !== null && study.current === null
+  useEffect(() => {
+    if (!sessionId || !nothingToStudy || emptySessionClosed.current) return
+    emptySessionClosed.current = true
+    completeSession({ sessionId, totalTimeMs: Date.now() - sessionStartTime.current })
+  }, [completeSession, nothingToStudy, sessionId])
+
   // P6.4: replay offline-queued reviews when the connection is back
   useEffect(() => {
     const flush = async () => {
       const synced = await flushOfflineReviews()
-      // Replayed ratings count for the streak on their study day
-      if (synced > 0) queryClient.invalidateQueries({ queryKey: queryKeys.streak })
+      if (synced > 0) {
+        // Replayed ratings change due counts and count for the streak
+        queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
+        queryClient.invalidateQueries({ queryKey: queryKeys.streak })
+      }
     }
     void flush()
     window.addEventListener('online', flush)
@@ -513,13 +562,14 @@ export default function StudySession() {
   // P4.1: Esc exits the session — active only while a queue is loaded.
   // Re-subscribed each render so it always closes over the current handlers.
   useEffect(() => {
-    if (!effectiveQueue || effectiveQueue.cards.length === 0) return
+    const shownCardId = study?.current?.card.id
+    if (shownCardId === undefined) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       // The edit dialog closes itself; an open explanation closes first
       if (editingCardId !== null) return
       e.preventDefault()
-      if (panelOpen && panelCardId === effectiveQueue.cards[currentIndex]?.id) {
+      if (panelOpen && panelCardId === shownCardId) {
         setPanelOpen(false)
         return
       }
@@ -612,7 +662,16 @@ export default function StudySession() {
     )
   }
 
-  if (effectiveQueue.cards.length === 0) {
+  // Set during this render pass (startStudy above); React re-renders at once
+  if (!study) {
+    return (
+      <div className="fixed inset-0 bg-background z-50 flex items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (!study.current) {
     return (
       <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
         <EmptyState
@@ -631,8 +690,8 @@ export default function StudySession() {
     )
   }
 
-  const queuedCard = effectiveQueue.cards[currentIndex]
-  const card = { ...queuedCard, ...cardEdits[queuedCard.id] }
+  const { current } = study
+  const card = { ...current.card, ...cardEdits[current.card.id] }
   const toolsDisabled = isOffline || !online
   const panelVisible = panelOpen && panelCardId === card.id
   const toggleExplanation = () => {
@@ -643,7 +702,9 @@ export default function StudySession() {
       setPanelOpen(true)
     }
   }
-  const progress = ((currentIndex + 1) / effectiveQueue.cards.length) * 100
+  // Reviews, not cards: a learning card can come back several times
+  const remaining = study.queue.length + study.waiting.length + 1
+  const progress = (study.reviewsDone / (study.reviewsDone + remaining)) * 100
 
   return (
     <div className="fixed inset-0 bg-background z-50 flex flex-col">
@@ -674,10 +735,9 @@ export default function StudySession() {
               <span className="hidden sm:inline">Offline — saved locally</span>
             </span>
           )}
-          <span className="tabular-nums">
-            <span className="font-medium text-foreground">{currentIndex + 1}</span>
-            {' / '}
-            {effectiveQueue.cards.length}
+          <span className="tabular-nums" title={`${study.reviewsDone} reviewed in this session`}>
+            <span className="hidden sm:inline">{study.reviewsDone} reviewed · </span>
+            <span className="font-medium text-foreground">{remaining}</span> left
           </span>
         </div>
       </header>
@@ -704,6 +764,14 @@ export default function StudySession() {
         </div>
       )}
 
+      {/* Ratings kept on this device; while offline the header says so */}
+      {!isOffline && <PendingReviewsNotice className="mx-4 mt-4" />}
+      {studyQueue?.offlineCacheFailed && (
+        <p className="px-4 pt-2 text-center text-xs text-muted-foreground">
+          This browser could not store the cards, so this session cannot continue offline.
+        </p>
+      )}
+
       {/* P2.3: real SM-2 interval of the last rated card */}
       {nextReviewHint && (
         <p className="text-center text-xs text-muted-foreground py-1.5 border-b">
@@ -725,7 +793,11 @@ export default function StudySession() {
                 className="mb-4 w-full max-w-2xl rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                 role="alert"
               >
-                <span>Save failed — your rating was not saved.</span>
+                <span>
+                  {saveError.reason === 'storage'
+                    ? 'Your rating was not saved: the server is unreachable and this browser could not store it. Free up browser storage or reconnect, then try again.'
+                    : 'Save failed — your rating was not saved.'}
+                </span>
                 <Button size="sm" onClick={handleRetrySave} className="shrink-0">
                   Try again
                 </Button>
@@ -739,6 +811,13 @@ export default function StudySession() {
                   : 'opacity-100 translate-x-0 scale-100'
               )}
             >
+              {/* Learn ahead: only learning cards are left, shown a few
+                  minutes before they are due */}
+              {current.early && (
+                <p className="mx-auto mb-3 w-fit rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
+                  Early – due again in a few minutes
+                </p>
+              )}
               {/* Mixed session: which deck this card belongs to */}
               {card.deck_title && (
                 <p className="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
@@ -747,7 +826,7 @@ export default function StudySession() {
                 </p>
               )}
               <FlashcardStudy
-                key={card.id}
+                key={currentKey}
                 card={card}
                 onRate={handleRate}
                 isSubmitting={reviewMutation.isPending || isTransitioning}

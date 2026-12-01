@@ -16,6 +16,7 @@ from urllib.parse import quote
 import genanki
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from sqlalchemy import and_, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -82,6 +83,7 @@ from app.services.flashcard_generator import (
 from app.services.lecture_sources import load_lecture_sources
 from app.services.spaced_repetition import (
     calculate_next_review,
+    clamp_reviewed_at,
     get_deck_stats,
     get_global_stats,
     get_incomplete_session,
@@ -924,10 +926,12 @@ async def delete_card(card_id: int, db: AsyncSession = Depends(get_db)):
 @router.get("/decks/{deck_id}/study", response_model=StudyQueueResponse)
 async def get_study_cards(
     deck_id: int,
-    session_id: int | None = Query(None, description="Optional session ID for resume"),
+    session_id: int | None = Query(
+        None, description="Session being studied (the queue is the same with or without it)"
+    ),
     db: AsyncSession = Depends(get_db),
 ):
-    """Get the study queue for a deck, optionally resuming a session."""
+    """Get the study queue for a deck."""
     # Get deck to access new_cards_per_day setting
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == deck_id))
     deck = result.scalar_one_or_none()
@@ -935,29 +939,16 @@ async def get_study_cards(
     if not deck:
         raise HTTPException(status_code=404, detail="Deck not found")
 
-    # Get session data if provided
-    cards_studied_json = None
-
-    if session_id is not None:
-        result = await db.execute(select(StudySession).where(StudySession.id == session_id))
-        session = result.scalar_one_or_none()
-        if session:
-            cards_studied_json = session.cards_studied_json
-
     # P4.3: the daily new-card limit is deck-wide — counted over all of
     # today's ratings of this deck (single-deck and mixed sessions alike)
     new_cards_reviewed_today = (await new_cards_introduced_today(db, [deck_id])).get(deck_id, 0)
     now = utc_now()
-    study_date = study_day(now)
 
     cards = await get_study_queue(
         db,
         deck_id,
         deck.new_cards_per_day,
-        session_id,
-        cards_studied_json,
         new_cards_reviewed_today,
-        study_date,
         new_card_order=deck.new_card_order,
     )
 
@@ -1022,20 +1013,14 @@ async def _load_mixed_decks(db: AsyncSession, deck_ids: list[int]) -> list[Flash
 @router.get("/study", response_model=StudyQueueResponse)
 async def get_mixed_study_cards(
     deck_ids: list[int] = Query(..., description="Decks to study together"),
-    session_id: int | None = Query(None, description="Optional session ID for resume"),
+    session_id: int | None = Query(
+        None, description="Session being studied (the queue is the same with or without it)"
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """Get one mixed study queue across several decks."""
     decks = await _load_mixed_decks(db, deck_ids)
-
-    cards_studied_json = None
-    if session_id is not None:
-        result = await db.execute(select(StudySession).where(StudySession.id == session_id))
-        session = result.scalar_one_or_none()
-        if session:
-            cards_studied_json = session.cards_studied_json
-
-    cards = await get_mixed_study_queue(db, decks, cards_studied_json)
+    cards = await get_mixed_study_queue(db, decks)
     now = utc_now()
     titles = {deck.id: deck.title for deck in decks}
 
@@ -1067,6 +1052,41 @@ async def get_mixed_incomplete_session_info(
     return _incomplete_session_info(session)
 
 
+async def _review_by_client_id(
+    db: AsyncSession, client_review_id: str | None
+) -> FlashcardReview | None:
+    """The stored rating with this client_review_id, if any."""
+    if client_review_id is None:
+        return None
+    result = await db.execute(
+        select(FlashcardReview).where(FlashcardReview.client_review_id == client_review_id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _duplicate_review_response(
+    db: AsyncSession, existing: FlashcardReview, card_id: int
+) -> ReviewResponse:
+    """Answer a repeated client_review_id with the card's current state."""
+    if existing.card_id != card_id:
+        raise HTTPException(
+            status_code=409, detail="This review id was already used for another card"
+        )
+    result = await db.execute(select(Flashcard).where(Flashcard.id == card_id))
+    card = result.scalar_one_or_none()
+    if not card:
+        raise HTTPException(status_code=404, detail="Card not found")
+    return ReviewResponse(
+        card_id=card_id,
+        rating=existing.rating,
+        new_state=card.state,
+        next_review_at=card.next_review_at,
+        interval_days=card.interval_days,
+        interval_previews=preview_intervals(card, utc_now()),
+        duplicate=True,
+    )
+
+
 @router.post("/cards/{card_id}/review", response_model=ReviewResponse)
 async def submit_review(
     card_id: int,
@@ -1074,7 +1094,17 @@ async def submit_review(
     session_id: int | None = Query(None, description="Session ID to track progress"),
     db: AsyncSession = Depends(get_db),
 ):
-    """Submit a review rating for a flashcard."""
+    """Submit a review rating for a flashcard.
+
+    With a client_review_id the call is idempotent: a retry or offline replay
+    of an already stored rating changes nothing and returns the current card
+    state (duplicate=true). This check runs before the session checks, so a
+    replay after the session was completed is still recognised.
+    """
+    existing = await _review_by_client_id(db, review.client_review_id)
+    if existing is not None:
+        return await _duplicate_review_response(db, existing, card_id)
+
     result = await db.execute(select(Flashcard).where(Flashcard.id == card_id))
     card = result.scalar_one_or_none()
 
@@ -1102,9 +1132,10 @@ async def submit_review(
     old_state = card.state
     old_interval = card.interval_days
 
-    # Calculate new review parameters (one `now` for the rating and the
-    # previews returned below)
-    now = utc_now()
+    # One `now` per request; an offline replay is scheduled from the time it
+    # was rated (clamped), previews always from the real time
+    request_now = utc_now()
+    now = clamp_reviewed_at(review.reviewed_at, card.last_reviewed_at, request_now)
     new_state, new_ef, new_interval, new_reps, new_step, next_review = calculate_next_review(
         state=card.state,
         easiness_factor=card.easiness_factor,
@@ -1134,6 +1165,7 @@ async def submit_review(
         state_before=old_state,
         interval_before=old_interval,
         reviewed_at=to_utc(now),
+        client_review_id=review.client_review_id,
     )
     db.add(review_record)
 
@@ -1160,7 +1192,15 @@ async def submit_review(
         if old_state == "new" and review.rating >= 2:  # Rating >= Hard counts as reviewed
             session.new_cards_reviewed_today = (session.new_cards_reviewed_today or 0) + 1
 
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        # The same client_review_id was stored concurrently: keep that one
+        await db.rollback()
+        existing = await _review_by_client_id(db, review.client_review_id)
+        if existing is None:
+            raise
+        return await _duplicate_review_response(db, existing, card_id)
     await db.refresh(card)
 
     return ReviewResponse(
@@ -1169,7 +1209,7 @@ async def submit_review(
         new_state=card.state,
         next_review_at=card.next_review_at,
         interval_days=card.interval_days,
-        interval_previews=preview_intervals(card, now),
+        interval_previews=preview_intervals(card, request_now),
     )
 
 

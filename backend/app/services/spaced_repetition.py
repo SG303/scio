@@ -60,6 +60,9 @@ LAPSE_INTERVAL_FACTOR = 0.25
 # Share of the overdue days that counts towards the next interval
 OVERDUE_WEIGHT = {2: 0.25, 3: 0.5, 4: 1.0}
 
+# Offline replays may date a rating back at most this far
+MAX_REVIEW_BACKDATE_DAYS = 30
+
 # P4.2: daily review goal for the dashboard streak widget (initially fixed;
 # making it user-configurable is a later roadmap item)
 DAILY_GOAL_REVIEWS = 30
@@ -190,6 +193,24 @@ def calculate_next_review(
     return ("review", ef, new_interval, 1, 0, in_days(new_interval))
 
 
+def clamp_reviewed_at(
+    requested: datetime | None, last_reviewed_at: datetime | None, now: datetime
+) -> datetime:
+    """
+    Time to schedule a rating from: the client's reviewed_at (offline
+    replays), kept within [last review or now - 30 days, now]. Out-of-range
+    values are clamped, never rejected, so a replay is not lost to a wrong
+    device clock.
+    """
+    if requested is None:
+        return now
+    earliest = now - timedelta(days=MAX_REVIEW_BACKDATE_DAYS)
+    last = as_utc(last_reviewed_at)
+    if last is not None and last > earliest:
+        earliest = min(last, now)
+    return min(max(as_utc(requested), earliest), now)
+
+
 def preview_intervals(card: Flashcard, now: datetime) -> dict[int, dict]:
     """What each rating 1-4 would do to the card, from calculate_next_review."""
     previews = {}
@@ -291,124 +312,62 @@ async def get_study_queue(
     db: AsyncSession,
     deck_id: int,
     new_cards_limit: int = 20,
-    session_id: int | None = None,
-    cards_studied_json: str | None = None,
     new_cards_reviewed_today: int = 0,
-    study_date: date | None = None,
     new_card_order: str = "created",
 ) -> list[Flashcard]:
     """
-    Build the study queue for a deck following this priority:
-    1. Learning/relearning cards that are due (interleaved throughout)
-    2. Review cards that are due (overdue first)
-    3. New cards up to daily limit
+    Build the study queue for a deck in this order:
+    1. Learning/relearning cards that are due (earliest first)
+    2. Review cards that are due (most overdue first)
+    3. New cards up to the remaining daily limit
 
-    Supports session persistence for resume functionality.
+    Cards rated earlier in a session are not filtered out: after a rating
+    they are either not due yet or, for learning steps, due again and meant
+    to come back. Learning cards that come due during a session are handled
+    by the frontend (lib/sessionQueue.ts).
 
     Args:
         db: Database session
         deck_id: ID of the deck
         new_cards_limit: Maximum number of new cards to include per day
-        session_id: Optional session ID for resume tracking
-        cards_studied_json: JSON array of card IDs already reviewed in this session
-        new_cards_reviewed_today: Count of new cards already reviewed today
-        study_date: Date of the study session (for daily limit reset)
+        new_cards_reviewed_today: New cards already introduced today (deck-wide)
         new_card_order: "created" (oldest first) or "random" (shuffled per day)
 
     Returns:
         List of Flashcard objects in study order
     """
-    now = utc_now()
-    today = study_day(now)
-
-    cards_studied = set()
-    if cards_studied_json:
-        try:
-            cards_studied = set(json.loads(cards_studied_json))
-        except (json.JSONDecodeError, TypeError):
-            cards_studied = set()
-
-    is_new_day = study_date is None or study_date != today
-    if is_new_day:
-        remaining_new_quota = new_cards_limit
-    else:
-        remaining_new_quota = max(0, new_cards_limit - new_cards_reviewed_today)
-
     due_cards = await get_due_cards(db, deck_id)
-
-    due_cards = [c for c in due_cards if c.id not in cards_studied]
-
     learning_cards = [c for c in due_cards if c.state in ("learning", "relearning")]
     review_cards = [c for c in due_cards if c.state == "review"]
 
-    if remaining_new_quota > 0:
-        new_cards = await get_new_cards(db, deck_id, remaining_new_quota, new_card_order)
-        new_cards = [c for c in new_cards if c.id not in cards_studied]
-    else:
-        new_cards = []
+    remaining_new = max(0, new_cards_limit - new_cards_reviewed_today)
+    new_cards = (
+        await get_new_cards(db, deck_id, remaining_new, new_card_order) if remaining_new else []
+    )
 
-    return _build_interleaved_queue(learning_cards, review_cards, new_cards)
-
-
-def _build_interleaved_queue(
-    learning_cards: list[Flashcard],
-    review_cards: list[Flashcard],
-    new_cards: list[Flashcard],
-) -> list[Flashcard]:
-    """
-    Build study queue with learning cards interleaved.
-
-    Anki-style: Learning cards appear more frequently,
-    reviews and new cards are distributed throughout.
-
-    Args:
-        learning_cards: Cards in learning/relearning state
-        review_cards: Cards in review state
-        new_cards: New cards to introduce
-
-    Returns:
-        Interleaved list of cards for study
-    """
-    queue = []
-
-    queue.extend(review_cards)
-
-    queue.extend(new_cards)
-
-    if learning_cards and queue:
-        interval = max(1, len(queue) // (len(learning_cards) + 1))
-        for i, card in enumerate(learning_cards):
-            insert_pos = min((i + 1) * interval, len(queue))
-            queue.insert(insert_pos, card)
-    elif learning_cards:
-        queue = learning_cards
-
-    return queue
+    return learning_cards + review_cards + new_cards
 
 
 async def get_mixed_study_queue(
     db: AsyncSession,
     decks: list[FlashcardDeck],
-    cards_studied_json: str | None = None,
 ) -> list[Flashcard]:
     """
     Build one study queue across several decks (mixed study session).
 
     Each deck keeps its own rules: due cards are taken as in a single-deck
     queue, new cards up to the deck's own remaining daily quota in the deck's
-    own new-card order. Reviews and new cards of all decks are then mixed
-    with the stable daily shuffle key (same order on reload and resume), and
-    learning cards are interleaved as usual.
+    own new-card order. Due learning cards come first (earliest first), then
+    reviews and new cards of all decks, each mixed with the stable daily
+    shuffle key (same order on reload and resume).
 
     Args:
         db: Database session
         decks: the selected decks
-        cards_studied_json: JSON array of card IDs already reviewed in this session
 
     Returns:
         List of Flashcard objects in study order
     """
-    cards_studied = _parse_card_ids(cards_studied_json)
     deck_ids = [deck.id for deck in decks]
     now = utc_now()
     today = study_day(now)
@@ -424,7 +383,7 @@ async def get_mixed_study_queue(
         )
         .order_by(Flashcard.next_review_at.asc())
     )
-    due_cards = [c for c in result.scalars().all() if c.id not in cards_studied]
+    due_cards = list(result.scalars().all())
     learning_cards = [c for c in due_cards if c.state in ("learning", "relearning")]
     review_cards = [c for c in due_cards if c.state == "review"]
 
@@ -448,22 +407,12 @@ async def get_mixed_study_queue(
         candidates = new_by_deck.get(deck.id, [])
         if deck.new_card_order == "random":
             candidates = sorted(candidates, key=lambda c: _daily_shuffle_key(c.id, today))
-        new_cards.extend(c for c in candidates[:quota] if c.id not in cards_studied)
+        new_cards.extend(candidates[:quota])
 
     def mix(cards: list[Flashcard]) -> list[Flashcard]:
         return sorted(cards, key=lambda c: _daily_shuffle_key(c.id, today))
 
-    return _build_interleaved_queue(learning_cards, mix(review_cards), mix(new_cards))
-
-
-def _parse_card_ids(cards_studied_json: str | None) -> set[int]:
-    """Card IDs stored in a session's cards_studied_json (empty if invalid)."""
-    if not cards_studied_json:
-        return set()
-    try:
-        return set(json.loads(cards_studied_json))
-    except (json.JSONDecodeError, TypeError):
-        return set()
+    return learning_cards + mix(review_cards) + mix(new_cards)
 
 
 async def get_incomplete_session(

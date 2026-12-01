@@ -1,14 +1,19 @@
 import { flashcardsApi, ApiError } from '@/services/api'
-import type { StudyQueueResponse } from '@/types'
+import { randomId } from '@/lib/randomId'
+import type { ReviewResponse, StudyQueueResponse } from '@/types'
 
 /**
  * P6.4: offline studying support (single-user, localStorage-backed).
  *
  * - The study queue of each deck is cached on load, so an offline session
  *   can still show the cards that were due.
- * - Reviews submitted while offline land in a queue and are replayed in
- *   order when the connection returns. Replaying in order means the last
- *   rating for a card wins — acceptable for a single-user app.
+ * - Ratings that cannot reach the server land in a queue and are replayed
+ *   in order. Every rating carries a client_review_id, so a replay that
+ *   already reached the server is not stored twice, and its reviewed_at, so
+ *   it is scheduled from when it was given.
+ * - While the queue is not empty, new ratings go through it (after a flush
+ *   attempt): a live rating must never overtake an older queued one, or the
+ *   older one (e.g. an Again) would be applied last or lost.
  *
  * Deliberately no IndexedDB or service-worker API coupling: the queue is
  * tiny (card id + rating + timing) and localStorage is sufficient.
@@ -17,18 +22,38 @@ import type { StudyQueueResponse } from '@/types'
 const QUEUE_PREFIX = 'scio:offline:queue:'
 const REVIEWS_KEY = 'scio:offline:reviews'
 
+/** Server errors (5xx, 429) are retried this often before the entry needs
+ * a manual retry or discard. */
+export const MAX_SYNC_ATTEMPTS = 5
+
 export interface OfflineReview {
   cardId: number
   rating: 1 | 2 | 3 | 4
   timeTakenMs: number
   sessionId?: number | null
+  /** When the rating was given (epoch ms) */
   queuedAt: number
+  /** Missing in entries queued before ratings had ids */
+  clientReviewId?: string
+  /** Failed sync attempts with a server error */
+  attempts?: number
+}
+
+/** The browser refused to store data (storage full, blocked or private mode). */
+export class OfflineStorageError extends Error {
+  constructor() {
+    super('This browser could not save the rating on this device.')
+  }
 }
 
 export function isNetworkError(err: unknown): boolean {
   // fetch only rejects with TypeError for network failures — HTTP errors
   // (like a 500) are handled by fetchApi and come back as Error with detail
   return err instanceof TypeError
+}
+
+function isTransientServerError(err: unknown): boolean {
+  return err instanceof ApiError && (err.status >= 500 || err.status === 429)
 }
 
 /**
@@ -45,11 +70,14 @@ export function canStartOfflineStudy(
 
 // ---------- study queue cache ----------
 
-export function cacheStudyQueue(deckId: string | number, queue: StudyQueueResponse): void {
+/** Returns false if the browser refused to store it (offline studying of
+ * this deck is then not available). */
+export function cacheStudyQueue(deckId: string | number, queue: StudyQueueResponse): boolean {
   try {
     localStorage.setItem(`${QUEUE_PREFIX}${deckId}`, JSON.stringify(queue))
+    return true
   } catch {
-    // storage full/blocked — offline studying just isn't available
+    return false
   }
 }
 
@@ -64,6 +92,14 @@ export function getCachedStudyQueue(deckId: string | number): StudyQueueResponse
 
 // ---------- offline review queue ----------
 
+const listeners = new Set<() => void>()
+
+/** Notified whenever the queued ratings change (for usePendingReviews). */
+export function subscribePendingReviews(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
 function getReviews(): OfflineReview[] {
   try {
     const raw = localStorage.getItem(REVIEWS_KEY)
@@ -77,18 +113,22 @@ function setReviews(reviews: OfflineReview[]): void {
   try {
     localStorage.setItem(REVIEWS_KEY, JSON.stringify(reviews))
   } catch {
-    // ignore — best effort
+    throw new OfflineStorageError()
+  } finally {
+    listeners.forEach((listener) => listener())
   }
 }
 
-/**
- * Remove exactly one queued entry (cardId + queuedAt identifies it uniquely).
- * Works on the current localStorage state, so entries queued while a flush
- * is running are never touched.
- */
-function removeQueuedReview(cardId: number, queuedAt: number): void {
+/** The id sent for an entry; old entries get a stable id from their data. */
+function reviewIdOf(review: OfflineReview): string {
+  return review.clientReviewId ?? `legacy-${review.cardId}-${review.queuedAt}`
+}
+
+/** Change or remove exactly one entry, on the current localStorage state,
+ * so entries queued while a flush is running are never touched. */
+function updateQueuedReview(id: string, change: OfflineReview | null): void {
   setReviews(
-    getReviews().filter((r) => !(r.cardId === cardId && r.queuedAt === queuedAt))
+    getReviews().flatMap((r) => (reviewIdOf(r) !== id ? [r] : change ? [change] : [])),
   )
 }
 
@@ -96,92 +136,145 @@ export function getPendingReviewCount(): number {
   return getReviews().length
 }
 
-export function queueOfflineReview(review: Omit<OfflineReview, 'queuedAt'>): void {
-  const reviews = getReviews()
-  reviews.push({ ...review, queuedAt: Date.now() })
-  setReviews(reviews)
+/** Ratings that hit the attempt limit and wait for a manual retry or discard. */
+export function getStuckReviewCount(): number {
+  return getReviews().filter((r) => (r.attempts ?? 0) >= MAX_SYNC_ATTEMPTS).length
 }
 
-export function removeQueuedReviews(cardIds: number[]): void {
-  // after a successful live save, drop any stale offline entries for the
-  // same card so the rating is not applied twice on the next flush
-  const drop = new Set(cardIds)
-  setReviews(getReviews().filter((r) => !drop.has(r.cardId)))
+/** Throws OfflineStorageError if the browser refuses to store it. */
+export function queueOfflineReview(review: OfflineReview): void {
+  setReviews([...getReviews(), review])
+}
+
+/** Drop the ratings that hit the attempt limit (after the user confirmed). */
+export function discardStuckReviews(): void {
+  setReviews(getReviews().filter((r) => (r.attempts ?? 0) < MAX_SYNC_ATTEMPTS))
+}
+
+function submitQueued(review: OfflineReview, withSession: boolean): Promise<ReviewResponse> {
+  return flashcardsApi.submitReview(
+    review.cardId,
+    review.rating,
+    review.timeTakenMs,
+    withSession ? review.sessionId ?? undefined : undefined,
+    { clientReviewId: reviewIdOf(review), reviewedAt: new Date(review.queuedAt).toISOString() },
+  )
 }
 
 /**
  * Replay queued reviews in order. Returns the number of synced reviews.
  *
- * Order matters for SM-2 (each rating builds on the previous state), so
- * replay stops at the first network failure and keeps the remaining entries
- * queued for the next attempt. Cards that no longer exist (404) are dropped
- * instead of blocking the queue forever. A 400 for a completed session is
- * retried once without the session id — those ratings are legitimate and
- * must not be lost. Every successful submit removes exactly its own entry,
- * so entries queued while the flush runs survive it.
+ * Order matters for scheduling (each rating builds on the previous state),
+ * so replay stops at the first network or server error (5xx/429) and keeps
+ * that entry and all later ones. A server error counts as an attempt; at
+ * MAX_SYNC_ATTEMPTS the automatic sync stops until the user retries (force)
+ * or discards. A 400 for a completed session is retried once without the
+ * session id. Other HTTP errors (404 deleted card, 409, 422) are permanent:
+ * the entry is dropped.
  */
-async function runFlush(): Promise<number> {
+async function runFlush(force: boolean): Promise<number> {
   const reviews = getReviews()
   if (reviews.length === 0) return 0
+  if (!force && (reviews[0].attempts ?? 0) >= MAX_SYNC_ATTEMPTS) return 0
 
   let synced = 0
-
   for (const review of reviews) {
+    const id = reviewIdOf(review)
     try {
-      await flashcardsApi.submitReview(
-        review.cardId,
-        review.rating,
-        review.timeTakenMs,
-        review.sessionId ?? undefined,
-      )
+      try {
+        await submitQueued(review, true)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 400 && review.sessionId != null) {
+          // the session was completed in the meantime — keep the rating
+          await submitQueued(review, false)
+        } else {
+          throw err
+        }
+      }
       synced += 1
-      removeQueuedReview(review.cardId, review.queuedAt)
+      updateQueuedReview(id, null)
     } catch (err) {
-      if (isNetworkError(err)) {
-        // network unreachable again — stop; this and all later entries
-        // stay queued untouched for the next attempt
+      if (isNetworkError(err)) return synced
+      if (isTransientServerError(err)) {
+        updateQueuedReview(id, { ...review, attempts: (review.attempts ?? 0) + 1 })
         return synced
       }
-      if (err instanceof ApiError && err.status === 400 && review.sessionId != null) {
-        // the session was completed in the meantime — retry once without
-        // the session id so the rating is not dropped
-        try {
-          await flashcardsApi.submitReview(
-            review.cardId,
-            review.rating,
-            review.timeTakenMs,
-          )
-          synced += 1
-          removeQueuedReview(review.cardId, review.queuedAt)
-        } catch (retryErr) {
-          if (isNetworkError(retryErr)) {
-            // keep the entry queued and stop — it will be retried later
-            return synced
-          }
-          // a permanent HTTP error even without the session: drop it
-          removeQueuedReview(review.cardId, review.queuedAt)
-        }
-        continue
-      }
-      // other HTTP errors (e.g. 404 for a deleted card) are permanent:
-      // drop the entry and continue with the next one
-      removeQueuedReview(review.cardId, review.queuedAt)
+      updateQueuedReview(id, null)
     }
   }
-
   return synced
 }
 
 // Only one flush may run at a time: overlapping flushes (session mount +
-// 'online' event during connection flapping) sent the same reviews twice,
-// and a full-list rewrite dropped entries queued mid-flush. While a flush
-// is running, further calls receive the same running promise.
+// 'online' event during connection flapping) would send the same reviews
+// twice. While a flush is running, further calls receive the same promise.
 let flushPromise: Promise<number> | null = null
 
-export function flushOfflineReviews(): Promise<number> {
+export function flushOfflineReviews(options: { force?: boolean } = {}): Promise<number> {
   if (flushPromise) return flushPromise
-  flushPromise = runFlush().finally(() => {
-    flushPromise = null
-  })
+  flushPromise = runFlush(options.force ?? false)
+    .catch(() => 0) // storage refused an update; the entries stay as they were
+    .finally(() => {
+      flushPromise = null
+    })
   return flushPromise
+}
+
+export interface RatingInput {
+  cardId: number
+  rating: 1 | 2 | 3 | 4
+  timeTakenMs: number
+  sessionId: number | null
+  /** The same id for every retry of this rating */
+  clientReviewId: string
+  /** When the rating was given (epoch ms) */
+  ratedAt: number
+}
+
+export type RatingOutcome =
+  | { status: 'saved'; response: ReviewResponse }
+  | { status: 'queued' }
+
+/**
+ * Save one rating: live when possible, otherwise into the offline queue.
+ * If older ratings are still queued, they are flushed first; if that does
+ * not empty the queue, this rating is queued behind them. HTTP errors of the
+ * live call are thrown (the caller offers a retry with the same id);
+ * OfflineStorageError is thrown if the browser refuses to queue it.
+ */
+export async function saveRating(input: RatingInput): Promise<RatingOutcome> {
+  const entry: OfflineReview = {
+    cardId: input.cardId,
+    rating: input.rating,
+    timeTakenMs: input.timeTakenMs,
+    sessionId: input.sessionId,
+    queuedAt: input.ratedAt,
+    clientReviewId: input.clientReviewId,
+  }
+  if (getPendingReviewCount() > 0) {
+    await flushOfflineReviews()
+    if (getPendingReviewCount() > 0) {
+      queueOfflineReview(entry)
+      return { status: 'queued' }
+    }
+  }
+  try {
+    const response = await flashcardsApi.submitReview(
+      input.cardId,
+      input.rating,
+      input.timeTakenMs,
+      input.sessionId ?? undefined,
+      { clientReviewId: input.clientReviewId },
+    )
+    return { status: 'saved', response }
+  } catch (err) {
+    if (!isNetworkError(err)) throw err
+    queueOfflineReview(entry)
+    return { status: 'queued' }
+  }
+}
+
+/** A fresh id for one rating. */
+export function newClientReviewId(): string {
+  return randomId()
 }

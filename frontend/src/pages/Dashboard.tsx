@@ -11,6 +11,7 @@ import { TestRow } from '@/components/TestRow'
 import { documentsApi, testsApi, flashcardsApi, subjectsApi } from '@/services/api'
 import { cn, getScoreColor } from '@/lib/utils'
 import { queryKeys } from '@/lib/constants'
+import { PendingReviewsNotice } from '@/components/flashcards/PendingReviewsNotice'
 
 export default function Dashboard() {
   const {
@@ -106,6 +107,8 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-8">
+      {/* Ratings saved on this device that have not reached the server */}
+      <PendingReviewsNotice />
       <PageHeader
         title="Dashboard"
         description="Upload study materials, generate practice tests and keep your flashcards on track."
