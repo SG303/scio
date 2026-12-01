@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { ratingStyles } from '@/lib/studyColors'
 import { studyKeyAction } from '@/lib/studyKeys'
+import { formatIntervalShort } from '@/lib/intervals'
 import type { FlashcardStudy as FlashcardStudyType } from '@/types'
 
 interface FlashcardStudyProps {
@@ -30,18 +31,6 @@ export function FlashcardStudy({
   toolsDisabled,
 }: FlashcardStudyProps) {
   const [isFlipped, setIsFlipped] = useState(false)
-
-  // P2.3: honest interval hints. The previous hardcoded numbers
-  // (<10m/1d/3d/7d) contradicted the actual SM-2 scheduling — the real
-  // interval depends on the card's history and is shown after the rating
-  // (next_review_at), so these labels stay qualitative on purpose. Only
-  // "Again" is deterministic: it always resets to the 1-minute step.
-  const intervalHints: Record<1 | 2 | 3 | 4, string> = {
-    1: '1m',
-    2: 'shorter',
-    3: 'normal',
-    4: 'longer',
-  }
 
   // Stable per onRate identity so the keyboard effect below can list it as
   // a dependency: the 1–4 shortcut must always call the current onRate
@@ -208,7 +197,7 @@ export function FlashcardStudy({
               disabled={isSubmitting}
             >
               <span className={cn('font-semibold', style.text)}>{style.label}</span>
-              <span className="text-xs font-normal text-muted-foreground">{intervalHints[style.rating]}</span>
+              <span className="text-xs font-normal text-muted-foreground">{formatIntervalShort(card.interval_previews?.[style.rating])}</span>
             </Button>
           ))}
         </div>

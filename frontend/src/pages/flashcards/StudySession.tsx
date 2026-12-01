@@ -11,6 +11,7 @@ import { EditCardDialog, type CardContent } from '@/components/flashcards/EditCa
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { flashcardsApi } from '@/services/api'
 import { cn, parseApiDate } from '@/lib/utils'
+import { formatNextReview } from '@/lib/intervals'
 import { incompleteSessionQueryOptions, queryKeys, studyQueueQueryOptions } from '@/lib/constants'
 import { ratingStyles } from '@/lib/studyColors'
 import { parseStudyTarget, studyTargetApi, studyTargetKey, studyTargetPath } from '@/lib/studyTarget'
@@ -29,24 +30,6 @@ import {
 type SaveError = {
   cardId: number
   rating: 1 | 2 | 3 | 4
-}
-
-// P2.3: human-readable interval from the review response — the real SM-2
-// schedule, shown after a rating instead of made-up numbers
-function formatNextReview(nextReviewAt: string | null, intervalDays: number): string {
-  if (nextReviewAt) {
-    const diffMs = parseApiDate(nextReviewAt).getTime() - Date.now()
-    if (Number.isFinite(diffMs)) {
-      const minutes = Math.round(diffMs / 60000)
-      if (minutes < 1) return 'under a minute'
-      if (minutes < 60) return `${minutes} minute${minutes !== 1 ? 's' : ''}`
-      const hours = Math.round(minutes / 60)
-      if (hours < 24) return `${hours} hour${hours !== 1 ? 's' : ''}`
-    }
-  }
-  // Fallback: whole days from interval_days
-  if (intervalDays > 0) return `${intervalDays} day${intervalDays !== 1 ? 's' : ''}`
-  return 'under a minute'
 }
 
 // P5.2: single source of truth for the rating → stats-key mapping
@@ -383,7 +366,9 @@ export default function StudySession() {
         timeTakenMs,
       })
       // P2.3: show the real SM-2 interval for this card after rating
-      setNextReviewHint(formatNextReview(response.next_review_at, response.interval_days))
+      setNextReviewHint(
+        formatNextReview(response.new_state, response.next_review_at, response.interval_days, nowMs()),
+      )
       setIsOffline(false)
       // P6.4: this card was rated live — a stale offline queue entry for
       // it would re-apply an older rating on flush, so drop it

@@ -89,6 +89,8 @@ from app.services.spaced_repetition import (
     get_streak_stats,
     get_study_queue,
     new_cards_introduced_today,
+    preview_intervals,
+    to_utc,
 )
 from app.services.subject_materials import ensure_subject_exists, existing_subject_fronts
 
@@ -155,7 +157,6 @@ async def get_deck_stats_map(db: AsyncSession, decks: list[FlashcardDeck]) -> di
                 Flashcard.deck_id.in_(deck_ids),
                 Flashcard.state == "review",
                 Flashcard.interval_days >= 21,  # At least 3 weeks interval
-                Flashcard.easiness_factor >= 2.0,  # Decent easiness factor
             )
         )
         .group_by(Flashcard.deck_id)
@@ -954,7 +955,8 @@ async def get_study_cards(
     # P4.3: the daily new-card limit is deck-wide — counted over all of
     # today's ratings of this deck (single-deck and mixed sessions alike)
     new_cards_reviewed_today = (await new_cards_introduced_today(db, [deck_id])).get(deck_id, 0)
-    study_date = utc_now().date()
+    now = utc_now()
+    study_date = now.date()
 
     cards = await get_study_queue(
         db,
@@ -971,7 +973,13 @@ async def get_study_cards(
         deck_id=deck_id,
         total_cards=len(cards),
         cards=[
-            FlashcardStudyResponse(id=c.id, front=c.front, back=c.back, state=c.state)
+            FlashcardStudyResponse(
+                id=c.id,
+                front=c.front,
+                back=c.back,
+                state=c.state,
+                interval_previews=preview_intervals(c, now),
+            )
             for c in cards
         ],
     )
@@ -1036,6 +1044,7 @@ async def get_mixed_study_cards(
             cards_studied_json = session.cards_studied_json
 
     cards = await get_mixed_study_queue(db, decks, cards_studied_json)
+    now = utc_now()
     titles = {deck.id: deck.title for deck in decks}
 
     return StudyQueueResponse(
@@ -1048,6 +1057,7 @@ async def get_mixed_study_cards(
                 back=c.back,
                 state=c.state,
                 deck_title=titles[c.deck_id],
+                interval_previews=preview_intervals(c, now),
             )
             for c in cards
         ],
@@ -1100,7 +1110,9 @@ async def submit_review(
     old_state = card.state
     old_interval = card.interval_days
 
-    # Calculate new review parameters
+    # Calculate new review parameters (one `now` for the rating and the
+    # previews returned below)
+    now = utc_now()
     new_state, new_ef, new_interval, new_reps, new_step, next_review = calculate_next_review(
         state=card.state,
         easiness_factor=card.easiness_factor,
@@ -1108,6 +1120,8 @@ async def submit_review(
         repetitions=card.repetitions,
         learning_step=card.learning_step,
         rating=review.rating,
+        now=now,
+        last_reviewed_at=card.last_reviewed_at,
     )
 
     # Update card
@@ -1116,8 +1130,8 @@ async def submit_review(
     card.interval_days = new_interval
     card.repetitions = new_reps
     card.learning_step = new_step
-    card.next_review_at = next_review
-    card.last_reviewed_at = utc_now()
+    card.next_review_at = to_utc(next_review)
+    card.last_reviewed_at = to_utc(now)
 
     # Create review record
     review_record = FlashcardReview(
@@ -1145,7 +1159,7 @@ async def submit_review(
         # Always stamp the study date so the daily new-card quota resets
         # correctly the next day — even when this session only touched
         # review/relearning cards and no new ones
-        today = utc_now().date()
+        today = now.date()
         if session.study_date != today:
             session.new_cards_reviewed_today = 0
         session.study_date = today
@@ -1162,6 +1176,7 @@ async def submit_review(
         new_state=card.state,
         next_review_at=card.next_review_at,
         interval_days=card.interval_days,
+        interval_previews=preview_intervals(card, now),
     )
 
 

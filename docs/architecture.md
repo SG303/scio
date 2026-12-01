@@ -14,6 +14,36 @@ AGENTS.md.
   already running finishes and its result is discarded. Whoever moves to
   SSE/streams: `generation_progress.py` and `hooks/useGenerationProgress.ts`
   are the only touch points.
+- **Scheduling (`services/spaced_repetition.py`): SM-2 with Anki-style
+  steps.** New cards go through learning steps of 1 and 10 minutes (Hard on
+  the first step waits 6 minutes, Easy graduates at once with 4 days, Good
+  after the last step with 1 day). Review cards use day intervals: Hard
+  ×1.2 and EF −0.15, Good ×EF (EF unchanged), Easy ×EF×1.3 and EF +0.15;
+  at an interval of 1 day Hard gives 2 and Good 6 days. Intervals are
+  forced to rise strictly Again < Hard < Good < Easy (Good grows at least
+  by one day, so a card at EF 1.3 never gets stuck at 1 day). Reviews that
+  come late count part of the overdue days (Hard ¼, Good ½, Easy all) when
+  `last_reviewed_at` is known. Again on a review card is a lapse: EF −0.20,
+  state `relearning` with one 10-minute step (Hard 15 minutes), and
+  `interval_days` keeps a quarter of the old interval (at least 1 day) as
+  the interval for returning to review, so no extra column is needed. While
+  a card relearns, `interval_days` is that target, not its wait: the UI
+  shows minutes from `next_review_at` for learning/relearning and days from
+  `interval_days` only for review. Again while relearning stays in
+  relearning without a second EF penalty.
+  This replaces the earlier textbook formula, where Hard counted as SM-2
+  `q=2` and cost EF 0.32 per press, and Again during relearning fell back
+  to `learning`. That formula sank cards rated Hard a few times to EF 1.3
+  for good ("ease hell") although Hard is a successful answer. The softer
+  −0.15 still lets genuinely hard cards drift down. Old data needs no
+  migration: relearning cards from before have `interval_days = 0` and
+  return to review with 1 day; out-of-range learning steps are clamped.
+  The router takes `now` once per request and passes it to
+  `calculate_next_review` and `preview_intervals`, so the button previews
+  (`interval_previews`, rating 1–4) show exactly what the rating stores.
+  Queue previews carry `interval_minutes` because the queue is loaded once
+  and `next_review_at` would look shorter for cards shown later. A card
+  counts as mastered at an interval of 21+ days, regardless of EF.
 - **Offline study (P6.4): localStorage queue.** A deck's study queue is
   mirrored to `localStorage` on load; ratings given offline go into a queue
   (`lib/offlineQueue.ts`) and are replayed **in order** on the `online` event

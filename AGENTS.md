@@ -139,7 +139,7 @@ Never break these; the reasons are in
 - The service worker never caches `/api/**`.
 - Exam objectives stay freely deselectable in the wizard; do not force them.
 
-Before you change generation progress, offline study or the PWA, SQLite
+Before you change scheduling, generation progress, offline study or the PWA, SQLite
 settings, menus and subjects, the Claude or ChatGPT subscription, the
 OpenRouter key, templates, exam objectives, lectures, chapter splitting, card explanations
 or the cross-origin protection, read the matching section of

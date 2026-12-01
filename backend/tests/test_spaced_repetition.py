@@ -1,251 +1,299 @@
 """
-Unit tests for the SM-2 spaced repetition algorithm.
+Unit tests for the spaced repetition scheduler.
 
 These tests document the scheduling behaviour that the frontend and the
-study queue depend on. The function under test is pure (no DB access),
-so all cases run synchronously.
+study queue depend on. The function under test is pure (no DB access) and
+takes `now` explicitly, so all cases run synchronously against a fixed time.
 
 Rating scale: 1=Again, 2=Hard, 3=Good, 4=Easy.
-Learning steps: [1, 10] minutes. EF bounds: [1.3, 3.0].
+Learning steps: [1, 10] minutes, relearning step: [10] minutes.
+EF bounds: [1.3, 3.0]. Rules and reasons: docs/architecture.md ("Scheduling").
 """
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from app.services.spaced_repetition import (
     LEARNING_STEPS,
+    MAX_EF,
     MIN_EF,
+    RELEARNING_STEPS,
+    as_utc,
     calculate_next_review,
+    preview_intervals,
 )
 
-
-def utc_now():
-    return datetime.now(timezone.utc)
+NOW = datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc)
 
 
-def run(state, rating, *, ef=2.5, interval=0, reps=0, step=0):
-    """Call calculate_next_review and return the full result tuple."""
-    return calculate_next_review(
+def run(state, rating, *, ef=2.5, interval=0, reps=0, step=0, last=None):
+    """Call calculate_next_review at NOW and return a readable result."""
+    new_state, new_ef, new_interval, new_reps, new_step, next_review = calculate_next_review(
         state=state,
         easiness_factor=ef,
         interval_days=interval,
         repetitions=reps,
         learning_step=step,
         rating=rating,
+        now=NOW,
+        last_reviewed_at=last,
+    )
+    return SimpleNamespace(
+        state=new_state,
+        ef=new_ef,
+        interval=new_interval,
+        reps=new_reps,
+        step=new_step,
+        wait=next_review - NOW,
+        next_review=next_review,
     )
 
 
-def assert_next_review_within(result, start, **delta_kwargs):
-    """next_review_at must be [start + delta, now + delta].
-
-    `start` must be captured BEFORE calling calculate_next_review, since
-    the function snapshots its own `now` at call time.
-    """
-    new_state, new_ef, new_interval, new_reps, new_step, next_review = result
-    expected = timedelta(**delta_kwargs)
-    lower = start + expected
-    upper = utc_now() + expected
-    assert next_review.tzinfo is not None, "next_review_at must be timezone-aware"
-    assert lower <= next_review <= upper, (
-        f"next_review_at {next_review} outside expected window "
-        f"[{lower} .. {upper}] (delta {expected})"
-    )
+def minutes(n):
+    return timedelta(minutes=n)
 
 
-# ============== Rating 1 (Again) ==============
+def days(n):
+    return timedelta(days=n)
 
 
-class TestAgain:
-    def test_again_from_new_enters_learning(self):
-        t0 = utc_now()
-        result = run("new", 1)
-        new_state, new_ef, new_interval, new_reps, new_step, _ = result
-        assert new_state == "learning"
-        assert new_ef == pytest.approx(2.3)  # 2.5 - 0.2
-        assert new_interval == 0
-        assert new_reps == 0
-        assert new_step == 0
-        assert_next_review_within(result, t0, minutes=LEARNING_STEPS[0])
-
-    def test_again_from_review_enters_relearning(self):
-        new_state, new_ef, new_interval, new_reps, new_step, _ = run(
-            "review", 1, ef=2.5, interval=15, reps=4
-        )
-        assert new_state == "relearning"
-        assert new_ef == pytest.approx(2.3)
-        assert new_interval == 0
-        assert new_reps == 0
-        assert new_step == 0
-
-    def test_again_ef_never_below_minimum(self):
-        _, new_ef, _, _, _, _ = run("review", 1, ef=1.35)
-        assert new_ef == pytest.approx(MIN_EF)
-
-    def test_again_from_learning_stays_learning(self):
-        new_state, _, _, new_reps, new_step, _ = run("learning", 1, step=1, reps=0)
-        assert new_state == "learning"
-        assert new_reps == 0
-        assert new_step == 0
+def reviewed_ago(n_days):
+    """last_reviewed_at as SQLite returns it: naive UTC."""
+    return (NOW - days(n_days)).replace(tzinfo=None)
 
 
-# ============== Learning / relearning states ==============
+# ============== New / learning ==============
 
 
 class TestLearning:
-    def test_good_advances_first_learning_step(self):
-        # New card rated Good: step 0 -> 1, next in 10 minutes (LEARNING_STEPS[1])
-        t0 = utc_now()
-        result = run("new", 3)
-        new_state, new_ef, new_interval, new_reps, new_step, _ = result
-        assert new_state == "learning"
-        assert new_step == 1
-        assert new_ef == pytest.approx(2.5)
-        assert new_interval == 0
-        assert new_reps == 0
-        assert_next_review_within(result, t0, minutes=LEARNING_STEPS[1])
+    def test_again_restarts_first_step_without_ef_change(self):
+        for state, step in (("new", 0), ("learning", 0), ("learning", 1)):
+            r = run(state, 1, step=step)
+            assert (r.state, r.step, r.reps, r.wait) == ("learning", 0, 0, minutes(1))
+            assert r.ef == pytest.approx(2.5)
 
-    def test_good_on_second_step_graduates_to_review(self):
-        # Learning card at step 1 rated Good: graduates
-        t0 = utc_now()
-        result = run("learning", 3, step=1)
-        new_state, new_ef, new_interval, new_reps, new_step, _ = result
-        assert new_state == "review"
-        assert new_step == 0
-        assert new_reps == 1
-        assert new_interval == 1  # Good graduation interval: 1 day
-        assert new_ef == pytest.approx(2.5)  # EF unchanged during learning
-        assert_next_review_within(result, t0, days=1)
+    def test_hard_on_first_step_waits_six_minutes(self):
+        r = run("new", 2)
+        assert (r.state, r.step, r.wait) == ("learning", 0, minutes(6))
+        assert r.ef == pytest.approx(2.5)
 
-    def test_easy_on_second_step_graduates_with_longer_interval(self):
-        new_state, new_ef, new_interval, new_reps, _, _ = run("learning", 4, step=1)
-        assert new_state == "review"
-        assert new_reps == 1
-        assert new_interval == 4  # Easy graduation interval: 4 days
+    def test_hard_on_later_step_repeats_that_step(self):
+        r = run("learning", 2, step=1)
+        assert (r.state, r.step, r.wait) == ("learning", 1, minutes(LEARNING_STEPS[1]))
+        assert r.ef == pytest.approx(2.5)
 
-    def test_easy_on_first_step_advances_step_without_graduating(self):
-        # New card rated Easy: step 0 -> 1, still learning (no graduation)
-        t0 = utc_now()
-        result = run("new", 4)
-        new_state, _, _, _, new_step, _ = result
-        assert new_state == "learning"
-        assert new_step == 1
-        assert_next_review_within(result, t0, minutes=LEARNING_STEPS[1])
+    def test_good_advances_to_next_step(self):
+        r = run("new", 3)
+        assert (r.state, r.step, r.interval, r.wait) == ("learning", 1, 0, minutes(10))
 
-    def test_hard_repeats_current_learning_step(self):
-        # Hard on step 1: same step again, same 10-minute delay
-        t0 = utc_now()
-        result = run("learning", 2, step=1)
-        new_state, new_ef, _, new_reps, new_step, _ = result
-        assert new_state == "learning"
-        assert new_step == 1
-        assert new_reps == 0
-        assert new_ef == pytest.approx(2.5)
-        assert_next_review_within(result, t0, minutes=LEARNING_STEPS[1])
+    def test_good_on_last_step_graduates_for_one_day(self):
+        r = run("learning", 3, step=1)
+        assert (r.state, r.step, r.reps, r.interval, r.wait) == ("review", 0, 1, 1, days(1))
+        assert r.ef == pytest.approx(2.5)
 
-    def test_hard_on_new_converts_state_to_learning(self):
-        t0 = utc_now()
-        result = run("new", 2, step=0)
-        new_state, _, _, _, new_step, _ = result
-        assert new_state == "learning"
-        assert new_step == 0
-        assert_next_review_within(result, t0, minutes=LEARNING_STEPS[0])
+    def test_easy_graduates_from_any_step_for_four_days(self):
+        for state, step in (("new", 0), ("learning", 0), ("learning", 1)):
+            r = run(state, 4, step=step)
+            assert (r.state, r.step, r.reps, r.interval, r.wait) == ("review", 0, 1, 4, days(4))
 
-    def test_relearning_graduates_back_to_review(self):
-        new_state, _, new_interval, new_reps, new_step, _ = run("relearning", 3, step=1)
-        assert new_state == "review"
-        assert new_interval == 1
-        assert new_reps == 1
-        assert new_step == 0
+    def test_out_of_range_step_from_old_data_is_clamped(self):
+        r = run("learning", 3, step=5)
+        assert r.state == "review"
 
 
-# ============== Review state (graduated cards) ==============
+# ============== Review ==============
 
 
 class TestReview:
-    def test_good_after_graduation_six_day_interval(self):
-        # reps 1 -> 2: fixed SM-2 interval of 6 days, EF unchanged (q=4)
-        new_state, new_ef, new_interval, new_reps, new_step, _ = run(
-            "review", 3, ef=2.5, interval=1, reps=1
-        )
-        assert new_state == "review"
-        assert new_reps == 2
-        assert new_interval == 6
-        assert new_ef == pytest.approx(2.5)
-        assert new_step == 0
+    def test_again_lapses_into_relearning_and_keeps_a_target_interval(self):
+        r = run("review", 1, ef=2.5, interval=20, reps=4)
+        assert (r.state, r.step, r.reps, r.wait) == ("relearning", 0, 0, minutes(10))
+        assert r.ef == pytest.approx(2.3)
+        assert r.interval == 5  # round(20 * 0.25)
 
-    def test_good_multiplies_interval_by_ef(self):
-        # reps 2 -> 3: interval = round(prev_interval * EF)
-        _, new_ef, new_interval, new_reps, _, _ = run("review", 3, ef=2.5, interval=6, reps=2)
-        assert new_reps == 3
-        assert new_interval == 15  # round(6 * 2.5)
-        assert new_ef == pytest.approx(2.5)
+    def test_again_target_interval_is_at_least_one_day(self):
+        assert run("review", 1, interval=1).interval == 1
+        assert run("review", 1, interval=0).interval == 1
 
-    def test_easy_grows_interval_and_ef(self):
-        # EF +0.1 (formula, q=5); interval uses updated EF then *1.3
-        new_state, new_ef, new_interval, new_reps, _, _ = run(
-            "review", 4, ef=2.5, interval=15, reps=3
-        )
-        assert new_reps == 4
-        assert new_ef == pytest.approx(2.6)  # 2.5 + 0.1 (SM-2 formula, q=5)
-        assert new_interval == 51  # round(15 * 2.6) = 39, then round(39 * 1.3) = 51
-        assert new_state == "review"
+    def test_again_ef_never_below_minimum(self):
+        assert run("review", 1, ef=1.35, interval=10).ef == pytest.approx(MIN_EF)
 
-    def test_easy_ef_capped_at_three(self):
-        _, new_ef, _, _, _, _ = run("review", 4, ef=2.9, interval=20, reps=4)
-        assert new_ef == pytest.approx(3.0)
+    def test_first_review_after_graduation(self):
+        assert run("review", 2, interval=1, reps=1).interval == 2
+        good = run("review", 3, interval=1, reps=1)
+        assert (good.interval, good.reps, good.wait) == (6, 2, days(6))
+        assert good.ef == pytest.approx(2.5)
+        assert run("review", 4, interval=1, reps=1).interval == 7
 
-    def test_hard_shrinks_interval_and_penalizes_ef_once(self):
-        # Hard: EF -0.32 from the SM-2 formula (q=2) — and nothing else;
-        # interval uses the formula-updated EF, then *0.8
-        # The old extra -0.15 penalty incorrectly produced EF 2.03 instead of 2.18.
-        new_state, new_ef, new_interval, new_reps, _, _ = run(
-            "review", 2, ef=2.5, interval=30, reps=5
-        )
-        assert new_reps == 6
-        assert new_ef == pytest.approx(2.18)  # 2.5 - 0.32
-        assert new_interval == 52  # round(30 * 2.18) = 65, then round(65 * 0.8) = 52
-        assert new_state == "review"
+    def test_good_multiplies_by_ef_and_keeps_it(self):
+        r = run("review", 3, ef=2.5, interval=6, reps=2)
+        assert (r.interval, r.reps) == (15, 3)  # round(6 * 2.5)
+        assert r.ef == pytest.approx(2.5)
+
+    def test_good_always_grows_even_at_minimum_ef(self):
+        # round(2 * 1.3) = 3 > 2; at interval 1 the fixed 6 days applies
+        assert run("review", 3, ef=MIN_EF, interval=2).interval == 3
+        assert run("review", 3, ef=MIN_EF, interval=1).interval == 6
+
+    def test_hard_lowers_ef_by_015_and_grows_by_12(self):
+        r = run("review", 2, ef=2.5, interval=30, reps=5)
+        assert r.ef == pytest.approx(2.35)
+        assert r.interval == 36  # round(30 * 1.2)
 
     def test_hard_ef_never_below_minimum(self):
-        _, new_ef, _, _, _, _ = run("review", 2, ef=1.4, interval=20, reps=4)
-        assert new_ef == pytest.approx(MIN_EF)
+        assert run("review", 2, ef=1.4, interval=20).ef == pytest.approx(MIN_EF)
 
-    def test_hard_interval_never_below_one_day(self):
-        # A zero stored interval must still schedule the next review a day ahead.
-        t0 = utc_now()
-        result = run("review", 2, ef=1.3, interval=0, reps=2)
-        assert result[2] == 1
-        assert_next_review_within(result, t0, days=1)
+    def test_hard_stays_below_good_at_minimum_ef(self):
+        # Explicit case from the plan: interval 2, EF 1.3
+        assert run("review", 2, ef=MIN_EF, interval=2).interval == 2
+        assert run("review", 3, ef=MIN_EF, interval=2).interval == 3
+        # round(3 * 1.2) = 4 would equal Good (4): clamped below it
+        assert run("review", 2, ef=MIN_EF, interval=3).interval == 3
+        assert run("review", 3, ef=MIN_EF, interval=3).interval == 4
 
-    def test_repeated_hard_reviews_converge_to_min_ef_not_faster(self):
-        # EF floor via the formula alone: 2.5 -> 2.18 -> 1.86 -> 1.54 -> 1.3
-        ef = 2.5
-        expected = [2.18, 1.86, 1.54, MIN_EF]
-        for want in expected:
-            _, ef, _, _, _, _ = run("review", 2, ef=ef, interval=10, reps=3)
-            assert ef == pytest.approx(want), (
-                "EF dropped faster than the SM-2 formula — double penalty?"
-            )
+    def test_easy_raises_ef_and_interval(self):
+        r = run("review", 4, ef=2.5, interval=15, reps=3)
+        assert r.ef == pytest.approx(2.65)
+        assert r.interval == 52  # round(15 * 2.65 * 1.3)
+
+    def test_easy_ef_capped(self):
+        assert run("review", 4, ef=2.95, interval=20).ef == pytest.approx(MAX_EF)
+
+    def test_review_state_survives_zero_interval_from_old_data(self):
+        r = run("review", 2, ef=MIN_EF, interval=0)
+        assert (r.interval, r.wait) == (2, days(2))
+
+
+class TestOverdueBonus:
+    def test_overdue_days_raise_the_base(self):
+        # Interval 10, reviewed 20 days ago: 10 days overdue
+        last = reviewed_ago(20)
+        assert run("review", 2, interval=10, last=last).interval == 15  # (10+2.5)*1.2
+        assert run("review", 3, interval=10, last=last).interval == 38  # (10+5)*2.5
+        assert run("review", 4, interval=10, last=last).interval == 69  # 20*2.65*1.3
+
+    def test_on_time_review_gets_no_bonus(self):
+        on_time = run("review", 3, interval=10, last=reviewed_ago(10))
+        no_history = run("review", 3, interval=10, last=None)
+        assert on_time.interval == no_history.interval == 25
+
+    def test_no_bonus_on_the_one_to_six_step(self):
+        assert run("review", 3, interval=1, last=reviewed_ago(30)).interval == 6
+
+    def test_aware_and_naive_last_review_agree(self):
+        naive = run("review", 3, interval=10, last=reviewed_ago(20))
+        aware = run("review", 3, interval=10, last=as_utc(reviewed_ago(20)))
+        assert naive.interval == aware.interval
+
+
+# ============== Relearning ==============
+
+
+class TestRelearning:
+    def test_again_stays_relearning_without_second_ef_penalty(self):
+        r = run("relearning", 1, ef=2.3, interval=5)
+        assert (r.state, r.step, r.interval, r.wait) == ("relearning", 0, 5, minutes(10))
+        assert r.ef == pytest.approx(2.3)
+
+    def test_hard_waits_fifteen_minutes(self):
+        r = run("relearning", 2, ef=2.3, interval=5)
+        assert (r.state, r.interval, r.wait) == ("relearning", 5, minutes(15))
+
+    def test_good_returns_to_review_with_target_interval(self):
+        r = run("relearning", 3, ef=2.3, interval=5)
+        assert (r.state, r.interval, r.reps, r.step, r.wait) == ("review", 5, 1, 0, days(5))
+        assert r.ef == pytest.approx(2.3)
+
+    def test_easy_returns_one_day_later_than_good(self):
+        assert run("relearning", 4, interval=5).interval == 6
+
+    def test_old_relearning_cards_with_zero_interval(self):
+        # Before this scheduler, a lapse stored interval 0
+        assert run("relearning", 3, interval=0, step=1).interval == 1
+        assert run("relearning", 4, interval=0, step=1).interval == 2
 
 
 # ============== Invariants ==============
 
 
-class TestInvariants:
-    def test_state_never_invalid(self):
-        for state in ("new", "learning", "relearning", "review"):
-            for rating in (1, 2, 3, 4):
-                new_state = run(state, rating)[0]
-                assert new_state in ("learning", "relearning", "review"), (
-                    f"state {state!r} + rating {rating} produced invalid state {new_state!r}"
-                )
+def _grid():
+    states = [("new", 0, 0), ("learning", 0, 0), ("learning", 1, 0)]
+    states += [("relearning", 0, i) for i in (0, 1, 5, 40)]
+    states += [("relearning", 1, 0)]  # old data: step 1
+    cases = []
+    for state, step, interval in states:
+        for ef in (MIN_EF, 1.5, 2.5, MAX_EF):
+            cases.append((state, step, interval, ef, None))
+    for interval in (0, 1, 2, 3, 4, 6, 10, 21, 100, 365):
+        for ef in (MIN_EF, 1.4, 1.7, 2.0, 2.5, 2.8, MAX_EF):
+            for overdue in (None, 0, 1, 3, 10, 100):
+                last = None if overdue is None else reviewed_ago(interval + overdue)
+                cases.append(("review", 0, interval, ef, last))
+    return cases
 
-    def test_every_rating_produces_future_next_review(self):
-        for state in ("new", "learning", "relearning", "review"):
+
+class TestInvariants:
+    def test_again_hard_good_easy_strictly_increase(self):
+        for state, step, interval, ef, last in _grid():
+            waits = [
+                run(state, rating, ef=ef, interval=interval, step=step, last=last).wait
+                for rating in (1, 2, 3, 4)
+            ]
+            assert waits[0] < waits[1] < waits[2] < waits[3], (state, interval, ef, last, waits)
+
+    def test_ef_stays_in_bounds_and_state_valid(self):
+        for state, step, interval, ef, last in _grid():
             for rating in (1, 2, 3, 4):
-                next_review = run(state, rating)[5]
-                assert next_review > utc_now()
+                r = run(state, rating, ef=ef, interval=interval, step=step, last=last)
+                case = (state, rating, interval, ef, last)
+                assert MIN_EF <= r.ef <= MAX_EF, case
+                assert r.state in ("learning", "relearning", "review"), case
+                assert r.wait > timedelta(0), case
+                assert r.next_review.tzinfo is not None, case
+                if r.state == "review":
+                    assert r.wait == days(r.interval), case
+
+    def test_relearning_wait_uses_the_step_not_the_target_interval(self):
+        r = run("review", 1, interval=40)
+        assert r.wait == minutes(RELEARNING_STEPS[0])
+        assert r.interval == 10
+
+
+class TestPreviewIntervals:
+    def test_previews_match_calculate_next_review(self):
+        card = SimpleNamespace(
+            state="review",
+            easiness_factor=2.5,
+            interval_days=10,
+            repetitions=3,
+            learning_step=0,
+            last_reviewed_at=reviewed_ago(15),
+        )
+        previews = preview_intervals(card, NOW)
+        assert set(previews) == {1, 2, 3, 4}
+        for rating, preview in previews.items():
+            r = run("review", rating, ef=2.5, interval=10, reps=3, last=reviewed_ago(15))
+            assert preview["state"] == r.state
+            assert preview["interval_days"] == r.interval
+            assert preview["next_review_at"] == r.next_review
+        assert previews[1]["interval_minutes"] == 10
+        assert previews[3]["interval_minutes"] is None
+
+    def test_learning_previews_carry_minutes(self):
+        card = SimpleNamespace(
+            state="new",
+            easiness_factor=2.5,
+            interval_days=0,
+            repetitions=0,
+            learning_step=0,
+            last_reviewed_at=None,
+        )
+        minutes_by_rating = {
+            rating: p["interval_minutes"] for rating, p in preview_intervals(card, NOW).items()
+        }
+        assert minutes_by_rating == {1: 1, 2: 6, 3: 10, 4: None}
 
 
 # ============== Ghost-Session Detection (P2.1) ==============

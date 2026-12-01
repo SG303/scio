@@ -228,6 +228,19 @@ export interface Flashcard {
   last_reviewed_at: string | null
 }
 
+/** What one rating would do to a card (shown on the rating buttons). */
+export interface IntervalPreview {
+  state: string
+  /** review: days until the next review; learning/relearning: the stored
+   * target interval, not the wait */
+  interval_days: number
+  next_review_at: string
+  /** learning/relearning: the wait in minutes; null for review */
+  interval_minutes?: number | null
+}
+
+export type IntervalPreviews = Partial<Record<1 | 2 | 3 | 4, IntervalPreview>>
+
 export interface FlashcardStudy {
   id: number
   front: string
@@ -235,6 +248,8 @@ export interface FlashcardStudy {
   state: string
   // Mixed sessions: which deck the card comes from
   deck_title?: string | null
+  // Rating -> result; missing in study queues cached before this existed
+  interval_previews?: IntervalPreviews | null
 }
 
 export interface StudySession {
@@ -257,6 +272,7 @@ export interface ReviewResponse {
   new_state: string
   next_review_at: string | null
   interval_days: number
+  interval_previews?: IntervalPreviews | null
 }
 
 export interface DeckStats {

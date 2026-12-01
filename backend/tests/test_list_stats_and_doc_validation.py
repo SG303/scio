@@ -95,7 +95,8 @@ async def _build_decks_with_cards(db):
                 state="review",
                 next_review_at=future,
                 interval_days=30,
-                easiness_factor=2.3,
+                # A low EF does not stop a 3-week interval from counting
+                easiness_factor=1.5,
             ),
         ]
     )

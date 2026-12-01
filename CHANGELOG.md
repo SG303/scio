@@ -6,6 +6,20 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The rating buttons in the study view now show when you will see the card
+  again for each choice (for example "6m", "1d", "15d") instead of
+  "shorter/normal/longer".
+- Fairer flashcard scheduling: "Hard" no longer drags a card's ease down so
+  fast that it gets stuck with short intervals, "Easy" in the first learning
+  step finishes learning right away, and cards you review late get credit
+  for the extra days. A forgotten card is relearned with a 10-minute step
+  and then comes back with a quarter of its old interval instead of
+  starting over at 1 day.
+- "Cards mastered" now counts every card with an interval of three weeks or
+  more.
+
 ## [v0.11.0] - 2026-11-30
 
 ### Added
