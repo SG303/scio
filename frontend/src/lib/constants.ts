@@ -31,6 +31,9 @@ export const queryKeys = {
   incompleteSession: (deckId: QueryId) => ['incomplete-session', String(deckId ?? '')] as const,
   studyQueue: (deckId: QueryId, sessionId: number | null) =>
     ['study-queue', String(deckId ?? ''), sessionId] as const,
+  // Practice: key = sorted deck ids joined with commas
+  practiceCounts: (decksKey: string) => ['practice-counts', decksKey] as const,
+  practiceCards: (decksKey: string, filter: string) => ['practice-cards', decksKey, filter] as const,
 }
 
 // Models served through the Claude subscription (Claude Code CLI) carry

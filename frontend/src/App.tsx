@@ -20,6 +20,7 @@ import FlashcardDecks from '@/pages/flashcards/FlashcardDecks'
 import CreateFlashcards from '@/pages/flashcards/CreateFlashcards'
 import DeckDetail from '@/pages/flashcards/DeckDetail'
 import StudySession from '@/pages/flashcards/StudySession'
+import PracticeSession from '@/pages/flashcards/PracticeSession'
 import SessionComplete from '@/pages/flashcards/SessionComplete'
 import SubjectsPage from '@/pages/subjects/SubjectsPage'
 import SubjectDetail from '@/pages/subjects/SubjectDetail'
@@ -76,6 +77,8 @@ function App() {
             <Route path="/flashcards/:deckId" element={<DeckDetail />} />
             <Route path="/flashcards/:deckId/study" element={<StudySession />} />
             <Route path="/flashcards/study" element={<StudySession />} />
+            {/* Practice rounds: one or more decks, never change the schedule */}
+            <Route path="/flashcards/practice" element={<PracticeSession />} />
             <Route path="/flashcards/session-complete" element={<SessionComplete />} />
             {/* P3.2: catch-all for unknown URLs instead of a blank page */}
             <Route

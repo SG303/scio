@@ -12,6 +12,8 @@ import {
   Download,
   Upload,
   SearchX,
+  Target,
+  TriangleAlert,
 } from 'lucide-react'
 import { toast } from '@/components/Toaster'
 import { Button } from '@/components/ui/button'
@@ -40,6 +42,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { NeedsAttentionBadge } from '@/components/flashcards/NeedsAttention'
+import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
 import { flashcardsApi } from '@/services/api'
 import { cn } from '@/lib/utils'
 import type { Flashcard, NewCardOrder } from '@/types'
@@ -65,6 +69,9 @@ export default function DeckDetail() {
   // P6.1: CSV import dialog
   const [showImportDialog, setShowImportDialog] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
+  const [showPracticeDialog, setShowPracticeDialog] = useState(false)
+  // Card list filter: everything, or only problem cards
+  const [cardFilter, setCardFilter] = useState<'all' | 'attention'>('all')
 
   // Fetch deck
   const {
@@ -243,6 +250,10 @@ export default function DeckDetail() {
     learning: deck.learning_cards,
     review: deck.review_cards,
   }
+  const attentionCount = cards.filter((c) => c.needs_attention).length
+  // Falls back to all cards once no problem card is left
+  const showAttention = cardFilter === 'attention' && attentionCount > 0
+  const visibleCards = showAttention ? cards.filter((c) => c.needs_attention) : cards
 
   return (
     <div className="mx-auto max-w-5xl space-y-8">
@@ -296,6 +307,16 @@ export default function DeckDetail() {
                 <Plus className="h-4 w-4 mr-2" />
                 Add Card
               </Button>
+              {/* Practice works with nothing due; it never changes the schedule */}
+              <Button
+                variant="outline"
+                className="border-primary/40 text-primary hover:bg-primary/5 hover:text-primary"
+                disabled={deck.total_cards === 0}
+                onClick={() => setShowPracticeDialog(true)}
+              >
+                <Target className="h-4 w-4 mr-2" />
+                Practice
+              </Button>
               {/* P4.3: honest count — remaining new cards respect today's deck-wide quota */}
               {deckIsStudiable(deck) ? (
                 <Button asChild>
@@ -343,7 +364,38 @@ export default function DeckDetail() {
 
       {/* Cards List */}
       <section className="space-y-3">
-        <SectionHeader title="Cards" meta={cards.length} />
+        <SectionHeader
+          title="Cards"
+          meta={cards.length}
+          action={
+            attentionCount > 0 && (
+              <div role="radiogroup" aria-label="Show cards" className="inline-flex gap-0.5 rounded-lg bg-muted p-[3px]">
+                {(['all', 'attention'] as const).map((filter) => {
+                  const active = filter === 'attention' ? showAttention : !showAttention
+                  return (
+                    <button
+                      key={filter}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setCardFilter(filter)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        active ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {filter === 'attention' && <TriangleAlert className="h-3.5 w-3.5 text-warning" aria-hidden />}
+                      {filter === 'all' ? 'All' : 'Needs attention'}
+                      <span className="font-normal tabular-nums text-muted-foreground">
+                        {filter === 'all' ? cards.length : attentionCount}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            )
+          }
+        />
         {cards.length === 0 ? (
           <EmptyState
             icon={Sparkles}
@@ -358,12 +410,13 @@ export default function DeckDetail() {
           />
         ) : (
           <List>
-            {cards.map((card) => (
+            {visibleCards.map((card) => (
               <ListRow key={card.id} className="items-start">
                 <div className="min-w-0 flex-1 space-y-1">
                   <p className="text-sm font-medium break-words">{card.front}</p>
                   <p className="line-clamp-2 text-sm text-muted-foreground break-words">{card.back}</p>
                 </div>
+                {card.needs_attention && <NeedsAttentionBadge lapses={card.lapses} className="mt-0.5" />}
                 <span className="mt-0.5 flex shrink-0 items-center gap-1.5 text-xs capitalize text-muted-foreground">
                   <span className={cn('h-2 w-2 rounded-full', cardStateClass(card.state))} aria-hidden />
                   {card.state}
@@ -387,6 +440,12 @@ export default function DeckDetail() {
           </List>
         )}
       </section>
+
+      <PracticeDialog
+        deckIds={[deck.id]}
+        open={showPracticeDialog}
+        onOpenChange={setShowPracticeDialog}
+      />
 
       {/* Add Card Dialog */}
       <Dialog open={isAddingCard} onOpenChange={setIsAddingCard}>

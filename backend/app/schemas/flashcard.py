@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from app.services.language import Language
+from app.services.practice import PracticeFilter
 
 # "created" = oldest first, "random" = shuffled once per day
 NewCardOrder = Literal["created", "random"]
@@ -106,6 +107,9 @@ class FlashcardResponse(BaseModel):
     source_question_id: int | None = None
     created_at: datetime
     last_reviewed_at: datetime | None = None
+    # Lapses from the review log and the problem-card flag (not ORM columns)
+    lapses: int = 0
+    needs_attention: bool = False
 
     class Config:
         from_attributes = True
@@ -176,7 +180,11 @@ class FlashcardStudyResponse(BaseModel):
     # Mixed sessions: which deck the card comes from
     deck_title: str | None = None
     # Rating 1-4 -> result of that rating, computed when the queue was loaded
+    # (None in practice rounds, which schedule nothing)
     interval_previews: dict[int, IntervalPreview] | None = None
+    # Lapses from the review log; problem card ("needs attention")
+    lapses: int = 0
+    needs_attention: bool = False
 
 
 # ============== Review Schemas ==============
@@ -397,4 +405,24 @@ class StudyQueueResponse(BaseModel):
 
     deck_id: int | None  # None for a mixed session
     total_cards: int
+    cards: list[FlashcardStudyResponse]
+
+
+# ============== Practice Schemas ==============
+
+
+class PracticeCounts(BaseModel):
+    """How many cards each practice filter would pick."""
+
+    all: int
+    weak: int
+    due_soon: int
+    days: int
+
+
+class PracticeResponse(BaseModel):
+    """Cards of a practice round (read-only, schedules nothing)."""
+
+    deck_ids: list[int]
+    filter: PracticeFilter
     cards: list[FlashcardStudyResponse]

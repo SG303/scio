@@ -21,6 +21,9 @@ import type {
   StreakStats,
   DeckStats,
   StudyQueueResponse,
+  PracticeCounts,
+  PracticeFilter,
+  PracticeResponse,
   CreateFlashcardDeck,
   CreateFlashcard,
   GenerateFlashcardsRequest,
@@ -519,6 +522,13 @@ export const flashcardsApi = {
 
   getMixedIncompleteSession: (deckIds: number[]) =>
     fetchApi<IncompleteSessionInfo>(`/flashcards/incomplete-session?${deckIdsQuery(deckIds)}`),
+
+  // Practice (read-only): one or more decks, never changes the schedule
+  getPracticeCounts: (deckIds: number[]) =>
+    fetchApi<PracticeCounts>(`/flashcards/practice/counts?${deckIdsQuery(deckIds)}`),
+
+  getPracticeCards: (deckIds: number[], filter: PracticeFilter) =>
+    fetchApi<PracticeResponse>(`/flashcards/practice?${deckIdsQuery(deckIds)}&filter=${filter}`),
   
   // Sessions
   startSession: (deckId?: number, deckIds?: number[]) =>

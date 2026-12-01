@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, CloudOff, History, Layers, Loader2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, CloudOff, History, Layers, Loader2, Target } from 'lucide-react'
 import { Progress } from '@/components/ui/progress'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/EmptyState'
@@ -9,6 +9,8 @@ import { FlashcardStudy } from '@/components/flashcards/FlashcardStudy'
 import { ExplanationPanel } from '@/components/flashcards/ExplanationPanel'
 import { EditCardDialog, type CardContent } from '@/components/flashcards/EditCardDialog'
 import { PendingReviewsNotice } from '@/components/flashcards/PendingReviewsNotice'
+import { NeedsAttentionHint } from '@/components/flashcards/NeedsAttention'
+import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { flashcardsApi } from '@/services/api'
 import { cn, parseApiDate } from '@/lib/utils'
@@ -122,6 +124,8 @@ export default function StudySession() {
   // study queue still holds the old text)
   const [editingCardId, setEditingCardId] = useState<number | null>(null)
   const [cardEdits, setCardEdits] = useState<Record<number, CardContent>>({})
+  // "All caught up": practise anyway (read-only round)
+  const [showPracticeDialog, setShowPracticeDialog] = useState(false)
   const online = useOnlineStatus()
 
   // Clean up pending timeouts on unmount
@@ -677,14 +681,27 @@ export default function StudySession() {
         <EmptyState
           icon={CheckCircle2}
           title="All caught up"
-          description="No cards are due for review right now. Check back later."
+          description="No cards are due for review right now. Check back later, or practice without changing your schedule."
           className="border-0"
           action={
-            <Button variant="outline" onClick={() => navigate(backPath)}>
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              {backLabel}
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={() => navigate(backPath)}>
+                <ArrowLeft className="h-4 w-4 mr-2" />
+                {backLabel}
+              </Button>
+              {online && (
+                <Button onClick={() => setShowPracticeDialog(true)}>
+                  <Target className="h-4 w-4 mr-2" />
+                  Practice anyway
+                </Button>
+              )}
+            </div>
           }
+        />
+        <PracticeDialog
+          deckIds={target.kind === 'deck' ? [target.deckId] : target.deckIds}
+          open={showPracticeDialog}
+          onOpenChange={setShowPracticeDialog}
         />
       </div>
     )
@@ -818,6 +835,8 @@ export default function StudySession() {
                   Early – due again in a few minutes
                 </p>
               )}
+              {/* Problem card: a hint only, editing stays on the card */}
+              {card.needs_attention && <NeedsAttentionHint lapses={card.lapses ?? 0} />}
               {/* Mixed session: which deck this card belongs to */}
               {card.deck_title && (
                 <p className="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">

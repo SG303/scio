@@ -226,6 +226,9 @@ export interface Flashcard {
   source_question_id: number | null
   created_at: string
   last_reviewed_at: string | null
+  // Times forgotten after it was learned (review log); problem card flag
+  lapses: number
+  needs_attention: boolean
 }
 
 /** What one rating would do to a card (shown on the rating buttons). */
@@ -249,7 +252,11 @@ export interface FlashcardStudy {
   // Mixed sessions: which deck the card comes from
   deck_title?: string | null
   // Rating -> result; missing in study queues cached before this existed
+  // and in practice rounds (they schedule nothing)
   interval_previews?: IntervalPreviews | null
+  // Problem card ("needs attention"); missing in older cached queues
+  lapses?: number
+  needs_attention?: boolean
 }
 
 export interface StudySession {
@@ -327,6 +334,22 @@ export interface CardFollowUp {
 export interface StudyQueueResponse {
   deck_id: number | null
   total_cards: number
+  cards: FlashcardStudy[]
+}
+
+// Practice rounds: read-only, they never change a card's schedule
+export type PracticeFilter = 'all' | 'weak' | 'due_soon'
+
+export interface PracticeCounts {
+  all: number
+  weak: number
+  due_soon: number
+  days: number
+}
+
+export interface PracticeResponse {
+  deck_ids: number[]
+  filter: PracticeFilter
   cards: FlashcardStudy[]
 }
 

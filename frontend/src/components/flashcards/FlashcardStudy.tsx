@@ -19,6 +19,8 @@ interface FlashcardStudyProps {
   explainOpen?: boolean
   /** Offline: explaining and editing need the server. */
   toolsDisabled?: boolean
+  /** Practice: text under each rating instead of the interval preview. */
+  ratingHints?: Record<1 | 2 | 3 | 4, string>
 }
 
 export function FlashcardStudy({
@@ -29,6 +31,7 @@ export function FlashcardStudy({
   onEdit,
   explainOpen,
   toolsDisabled,
+  ratingHints,
 }: FlashcardStudyProps) {
   const [isFlipped, setIsFlipped] = useState(false)
 
@@ -197,7 +200,9 @@ export function FlashcardStudy({
               disabled={isSubmitting}
             >
               <span className={cn('font-semibold', style.text)}>{style.label}</span>
-              <span className="text-xs font-normal text-muted-foreground">{formatIntervalShort(card.interval_previews?.[style.rating])}</span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {ratingHints?.[style.rating] ?? formatIntervalShort(card.interval_previews?.[style.rating])}
+              </span>
             </Button>
           ))}
         </div>
