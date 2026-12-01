@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.14.0] - 2026-12-01
+
 ### Added
 
 - Cards you are still learning come back in the same session: rate a card
