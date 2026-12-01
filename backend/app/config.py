@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # and the `claude` found on PATH (local development).
     claude_cli_home: str = ""
 
+    # Time zone for study days (IANA name such as "Europe/Berlin"). Read
+    # from TZ; empty or invalid = UTC. See services/study_day.py.
+    tz: str = ""
+
     # CORS - comma-separated list of allowed origins
     # Use "*" for allow all (development), or specific origins for production
     allowed_origins: str = "http://localhost:3000,http://localhost:5173,http://localhost:8000"

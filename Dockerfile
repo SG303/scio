@@ -31,10 +31,12 @@ ENV PYTHONPATH=/app
 WORKDIR /app
 
 # Install system dependencies for document parsing; curl runs Anthropic's
-# official Claude Code installer (triggered from the web UI)
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# official Claude Code installer (triggered from the web UI); tzdata lets
+# TZ (e.g. Europe/Berlin) set the local study day
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     libmagic1 \
     curl \
+    tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Claude subscription: the Claude Code CLI is NOT part of the image. It is

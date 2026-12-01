@@ -120,6 +120,7 @@ After submission, see:
 | `OPENROUTER_API_KEY` | Your OpenRouter API key (only needed for AI generation) | Yes |
 | `DEBUG` | Enable debug mode (default: false) | No |
 | `APP_NAME` | App display name (default: "Scio") | No |
+| `TZ` | Time zone for study days, e.g. `Europe/Berlin`. A study day runs from 04:00 to 04:00 local time: cards due "tomorrow", the daily new-card limit and the streak follow it. Without `TZ` (or with an unknown name) study days run in UTC, even on a dev host set to local time. | No |
 
 ### Data Persistence
 

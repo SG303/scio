@@ -21,9 +21,11 @@ AGENTS.md.
   ×1.2 and EF −0.15, Good ×EF (EF unchanged), Easy ×EF×1.3 and EF +0.15;
   at an interval of 1 day Hard gives 2 and Good 6 days. Intervals are
   forced to rise strictly Again < Hard < Good < Easy (Good grows at least
-  by one day, so a card at EF 1.3 never gets stuck at 1 day). Reviews that
-  come late count part of the overdue days (Hard ¼, Good ½, Easy all) when
-  `last_reviewed_at` is known. Again on a review card is a lapse: EF −0.20,
+  by one day, so a card at EF 1.3 never gets stuck at 1 day). Day
+  intervals are due at the start (04:00 local) of the target study day, not
+  at the time of day of the rating; minute steps stay exactly now + N
+  minutes. Reviews that come late count part of the overdue study days
+  (Hard ¼, Good ½, Easy all) when `last_reviewed_at` is known. Again on a review card is a lapse: EF −0.20,
   state `relearning` with one 10-minute step (Hard 15 minutes), and
   `interval_days` keeps a quarter of the old interval (at least 1 day) as
   the interval for returning to review, so no extra column is needed. While
@@ -38,6 +40,26 @@ AGENTS.md.
   −0.15 still lets genuinely hard cards drift down. Old data needs no
   migration: relearning cards from before have `interval_days = 0` and
   return to review with 1 day; out-of-range learning steps are clamped.
+- **Study days (`services/study_day.py`): 04:00 to 04:00 local time.** One
+  helper decides "today" for scheduling, the overdue bonus, the daily
+  new-card limit, resumable sessions, the daily shuffle of new cards, the
+  streak and the reviews-per-day chart. A rating at 01:30 belongs to the
+  evening before, like in Anki. The zone comes from `TZ` (IANA name, via
+  the environment or `backend/.env`); empty or unknown names log a warning
+  and fall back to UTC, never a crash. A host whose system clock is local
+  but has no `TZ` variable still runs study days in UTC. A rating just
+  before 04:00 with a 1-day interval is due again at 04:00, minutes later
+  (same as Anki). Existing `next_review_at` values are not migrated; they
+  simply keep their old time of day until the next rating.
+  SQLite stores naive UTC text: every datetime is written or bound through
+  `to_utc()` and read through `as_utc()`. Streak and chart count the review
+  log in SQL per UTC hour (`strftime('%Y-%m-%d %H', reviewed_at)`) and fold
+  the hours into study days in Python. This is exact for zones with
+  whole-hour offsets (Europe, Americas); in a zone like India (+05:30) a
+  rating within half an hour of 04:00 can land on the neighbouring day.
+  The streak counts every rating in the review log (also ratings outside a
+  session, of unfinished sessions and offline replays), no longer only
+  completed sessions.
   The router takes `now` once per request and passes it to
   `calculate_next_review` and `preview_intervals`, so the button previews
   (`interval_previews`, rating 1–4) show exactly what the rating stores.
@@ -59,7 +81,9 @@ AGENTS.md.
   `/flashcards/study?decks=1,2`). Decks are never merged: cards keep their
   deck, so stats, subjects and generation dedupe stay per deck. Each deck's
   daily new-card limit still applies; it is counted from the review log
-  (`new_cards_introduced_today`: new cards rated Hard or better today), so
+  (`new_cards_introduced_today`: new cards rated for the first time this
+  study day, Again included, because the card is no longer new after any
+  rating), so
   single-deck sessions, mixed sessions and offline replays share one limit
   per deck. The per-session counter `new_cards_reviewed_today` is still
   written but no longer read. Resume matches only a session with exactly the

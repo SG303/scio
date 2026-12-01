@@ -1,11 +1,23 @@
 """Shared fixtures and helpers for the Scio backend test suite."""
 
 import sys
+from datetime import timezone
 from pathlib import Path
+
+import pytest
 
 # Make `app` importable regardless of where pytest is invoked from
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_ROOT))
+
+from app.services import study_day  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def study_days_in_utc(monkeypatch):
+    """Study days in UTC unless a test sets another zone (the host's TZ must
+    not change results)."""
+    monkeypatch.setattr(study_day, "study_timezone", lambda: timezone.utc)
 
 
 class MockDocument:

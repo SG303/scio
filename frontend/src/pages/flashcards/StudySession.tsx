@@ -282,6 +282,8 @@ export default function StudySession() {
     }) => flashcardsApi.submitReview(cardId, rating, timeTakenMs, sessionId || undefined),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
+      // The streak counts every rating from the review log
+      queryClient.invalidateQueries({ queryKey: queryKeys.streak })
     },
   })
 
@@ -299,7 +301,6 @@ export default function StudySession() {
       }
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardStats })
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
-      // P4.2: the streak widget counts completed sessions
       queryClient.invalidateQueries({ queryKey: queryKeys.streak })
     },
   })
@@ -499,11 +500,15 @@ export default function StudySession() {
 
   // P6.4: replay offline-queued reviews when the connection is back
   useEffect(() => {
-    const flush = () => void flushOfflineReviews()
-    flush()
+    const flush = async () => {
+      const synced = await flushOfflineReviews()
+      // Replayed ratings count for the streak on their study day
+      if (synced > 0) queryClient.invalidateQueries({ queryKey: queryKeys.streak })
+    }
+    void flush()
     window.addEventListener('online', flush)
     return () => window.removeEventListener('online', flush)
-  }, [])
+  }, [queryClient])
 
   // P4.1: Esc exits the session — active only while a queue is loaded.
   // Re-subscribed each render so it always closes over the current handlers.
