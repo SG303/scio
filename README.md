@@ -1,9 +1,31 @@
-# Scio
+<p align="center"><img src="frontend/public/favicon.svg" alt="Scio logo" width="160"></p>
+<h1 align="center">Scio</h1>
+<p align="center"><b>Your AI learning hub for practice tests and flashcards</b></p>
 
-Your AI Learning Hub. Upload study materials, generate practice tests, create flashcards, and organize your learning journey with AI-powered tools.
+![Scio dashboard (demo data)](assets/screenshot.png)
 
 > [!NOTE]
 > Personal project, built with AI coding agents under my supervision. Review the code carefully before you use it.
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [Quick Start](#quick-start)
+- [Usage](#usage)
+- [Configuration](#configuration)
+- [Releases and updates](#releases-and-updates)
+- [Development](#development)
+- [API Endpoints](#api-endpoints)
+- [Tech Stack](#tech-stack)
+- [Troubleshooting](#troubleshooting)
+- [Status](#status)
+- [License](#license)
+- [Contributing](#contributing)
+
+## Overview
+
+Your AI Learning Hub. Upload study materials, generate practice tests, create flashcards, and organize your learning journey with AI-powered tools.
 
 ![Scio](https://img.shields.io/badge/AI-Powered-blue)
 ![Docker](https://img.shields.io/badge/Docker-Ready-blue)
