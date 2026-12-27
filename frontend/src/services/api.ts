@@ -494,7 +494,7 @@ export const flashcardsApi = {
     sessionId?: number,
     // clientReviewId makes retries and replays idempotent; reviewedAt (ISO)
     // dates an offline rating back to when it was given
-    extra: { clientReviewId?: string; reviewedAt?: string } = {},
+    extra: { clientReviewId?: string; reviewedAt?: string; signal?: AbortSignal } = {},
   ) =>
     fetchApi<ReviewResponse>(
       sessionId
@@ -508,6 +508,7 @@ export const flashcardsApi = {
           client_review_id: extra.clientReviewId,
           reviewed_at: extra.reviewedAt,
         }),
+        signal: extra.signal,
       }
     ),
   

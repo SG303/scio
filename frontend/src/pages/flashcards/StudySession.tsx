@@ -37,12 +37,10 @@ import {
 } from '@/lib/offlineQueue'
 
 // P2.2: a review that failed to save — offered to the user with a retry
-// button for exactly this card and rating. The retry reuses the rating's
-// client id, so a first attempt that did reach the server is not stored twice.
+// button for exactly this card and rating.
 type SaveError = {
   cardId: number
   rating: 1 | 2 | 3 | 4
-  clientReviewId: string
   ratedAt: number
   timeTakenMs: number
   // server: it refused the rating; storage: it is unreachable or busy and the
@@ -113,6 +111,10 @@ export default function StudySession() {
   // P2.2: once exit was requested, no further backend writes from this
   // component (M4) — handleRate must not go on after exit
   const exitRequestedRef = useRef(false)
+  // One id for each time a card is shown, whatever rating is tried: an
+  // attempt that seemed to fail may have reached the server, which then keeps
+  // that one instead of storing a second rating
+  const reviewIdRef = useRef<{ showing: string | null; id: string }>({ showing: null, id: '' })
   // A rating is being saved or the next card slides in
   const ratingRef = useRef(false)
   // No card was open and no rating waited: the session is over
@@ -162,7 +164,10 @@ export default function StudySession() {
   // check is still loading (that race created ghost sessions and conflicting
   // resume prompts).
   const list = targetKey ? readStudyList(targetKey) : null
-  const offlineStart = (error: unknown) => canStartOfflineStudy(error, list)
+  // How to study is decided: a session starts, is resumed, or it goes without
+  // one. Only ever set, never taken back.
+  const [decisionMade, setDecisionMade] = useState(false)
+  const [startedOffline, setStartedOffline] = useState(false)
   const {
     data: incompleteSession,
     isLoading: sessionChecking,
@@ -171,7 +176,9 @@ export default function StudySession() {
     ...incompleteSessionQueryOptions,
     queryKey: queryKeys.incompleteSession(targetKey),
     queryFn: () => studyTargetApi.incompleteSession(target!),
-    enabled: !!target,
+    // Asked until it is decided how to study. A later answer, e.g. when the
+    // user comes back to the tab, must not interrupt a running session.
+    enabled: !!target && !decisionMade,
   })
 
   // P2.1: StrictMode guards — the decision effect and the render-time state
@@ -179,7 +186,6 @@ export default function StudySession() {
   // started (or prompted for) once per visit. decisionMade is state because
   // the offline-start and resume adjustments read it during render;
   // startAttempted stays a ref — it is only touched here in the effect.
-  const [decisionMade, setDecisionMade] = useState(false)
   const startAttempted = useRef(false)
 
   // Start session (P2.1: declared before the decision effect that calls it —
@@ -188,6 +194,7 @@ export default function StudySession() {
   const startSessionMutation = useMutation({
     networkMode: 'always',
     mutationFn: () => studyTargetApi.startSession(target!),
+    onMutate: () => setDecisionMade(true),
     onSuccess: (session) => {
       setSessionId(session.id)
     },
@@ -205,12 +212,13 @@ export default function StudySession() {
   // connectivity returns. While the check is still loading there is no
   // error yet, so sessionChecking needs no explicit guard here.
   if (
-    offlineStart(incompleteSessionError)
+    canStartOfflineStudy(incompleteSessionError, list)
     && !decisionMade
     && !sessionId
     && !pendingSessionId
   ) {
     setDecisionMade(true)
+    setStartedOffline(true)
     setIsOffline(true)
   }
 
@@ -273,7 +281,7 @@ export default function StudySession() {
   // Just loaded, or the server is unreachable and an earlier one is stored
   const listReady =
     list !== null
-    && (loadedList !== undefined || offlineStart(incompleteSessionError) || isNetworkError(error))
+    && (loadedList !== undefined || startedOffline || isNetworkError(error))
 
   if (listReady && study === null) {
     setStudy(showNext(null, openNow(list)))
@@ -399,10 +407,13 @@ export default function StudySession() {
     if (!study || !card || isTransitioning) return
     if (exitRequestedRef.current) return // M4: no writes after exit
 
-    // A retry of a failed save (button or same rating again) keeps its id,
-    // time and timing
+    if (reviewIdRef.current.showing !== currentKey) {
+      reviewIdRef.current = { showing: currentKey, id: newClientReviewId() }
+    }
+    const clientReviewId = reviewIdRef.current.id
+    // A retry of a failed save (button or same rating again) keeps its time
+    // and timing
     const retry = saveError?.cardId === card.id && saveError.rating === rating ? saveError : null
-    const clientReviewId = retry?.clientReviewId ?? newClientReviewId()
     const ratedAt = retry?.ratedAt ?? nowMs()
     const timeTakenMs = retry?.timeTakenMs ?? Math.max(0, ratedAt - cardStartTime.current)
 
@@ -410,6 +421,8 @@ export default function StudySession() {
     setIsTransitioning(true)
     ratingRef.current = true
 
+    // What the server answered: it may already have another rating
+    let counted = rating
     try {
       const outcome = await reviewMutation.mutateAsync({
         cardId: card.id,
@@ -421,6 +434,7 @@ export default function StudySession() {
       })
       if (outcome.status === 'saved') {
         const { response } = outcome
+        counted = response.rating as typeof rating
         // P2.3: show the real interval for this card after rating
         setNextReviewHint(
           formatNextReview(response.new_state, response.next_review_at, response.interval_days, nowMs()),
@@ -439,7 +453,6 @@ export default function StudySession() {
       setSaveError({
         cardId: card.id,
         rating,
-        clientReviewId,
         ratedAt,
         timeTakenMs,
         reason: err instanceof OfflineStorageError ? 'storage' : 'server',
@@ -450,7 +463,7 @@ export default function StudySession() {
     setSaveError(null)
     setSessionStats((prev) => ({
       ...prev,
-      [ratingStatsKey(rating)]: prev[ratingStatsKey(rating)] + 1,
+      [ratingStatsKey(counted)]: prev[ratingStatsKey(counted)] + 1,
     }))
 
     // Wait for exit animation to complete (P2.2: tracked so it can be
@@ -460,9 +473,7 @@ export default function StudySession() {
     })
     ratingRef.current = false
 
-    // M4: the user exited while the animation was running
-    if (exitRequestedRef.current) return
-
+    // Also if the user tapped Exit meanwhile: leaving can still fail
     setStudy(showNext({ ...study, reviewsDone: study.reviewsDone + 1 }, openNow(readStudyList(targetKey!)!)))
     // The explanation shows the answer: never open on the next card,
     // even when it is the same card again
@@ -541,7 +552,7 @@ export default function StudySession() {
     )
   }
   useEffect(() => {
-    if (!outOfCards || waiting > 0 || finishedRef.current) return
+    if (!outOfCards || waiting > 0 || finishedRef.current || exitRequestedRef.current) return
     finishedRef.current = true
     void finish(study.reviewsDone)
   })
@@ -630,8 +641,8 @@ export default function StudySession() {
   const startFailed = startSessionMutation.isError
 
   if (
-    sessionChecking
-    || (!sessionId && !offlineStart(incompleteSessionError) && !startFailed && !incompleteSessionError)
+    (!decisionMade && !incompleteSessionError)
+    || (decisionMade && !sessionId && !startedOffline && !startFailed)
     || isLoading
   ) {
     return (
@@ -643,7 +654,7 @@ export default function StudySession() {
 
   if (
     (error && !listReady)
-    || (incompleteSessionError && !offlineStart(incompleteSessionError))
+    || (!decisionMade && incompleteSessionError)
     || startFailed
     || !listReady
   ) {

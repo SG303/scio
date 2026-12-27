@@ -8,6 +8,9 @@ vi.mock('@/services/api', async () => {
   return { ...actual, flashcardsApi: { submitReview: (...args: unknown[]) => submitReview(...args) } }
 })
 
+const showError = vi.fn()
+vi.mock('@/components/Toaster', () => ({ toast: { error: (text: string) => showError(text) } }))
+
 const LOG = 'scio:offline:reviews'
 
 class MemoryStorage {
@@ -46,6 +49,7 @@ beforeEach(async () => {
   storage = new MemoryStorage()
   vi.stubGlobal('localStorage', storage)
   submitReview.mockReset()
+  showError.mockReset()
   queue = await openPage()
 })
 afterEach(() => {
@@ -136,7 +140,7 @@ describe('saveRating', () => {
     serverWorks()
     queue = await openPage() // after a reload
     expect(await queue.flushOfflineReviews()).toBe(1)
-    expect(submitReview.mock.calls[0][4]).toEqual({
+    expect(submitReview.mock.calls[0][4]).toMatchObject({
       clientReviewId: 'live-good-0001',
       reviewedAt: '2026-12-01T12:00:00.000Z',
     })
@@ -153,6 +157,20 @@ describe('saveRating', () => {
     await expect(queue.saveRating(rating())).rejects.toBeInstanceOf(ApiError)
     expect(storedIds()).toEqual([])
     expect(queue.getPendingReviewCount()).toBe(0)
+    expect(showError).not.toHaveBeenCalled() // the page shows it on the card
+  })
+
+  it('says so when a rating is refused after studying went on', async () => {
+    vi.useFakeTimers()
+    let refuse: (reason: Error) => void = () => {}
+    submitReview.mockImplementation(() => new Promise((_, reject) => (refuse = reject)))
+    const outcome = queue.saveRating(rating())
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await outcome).status).toBe('queued')
+    refuse(new ApiError('Card not found', 404))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(showError).toHaveBeenCalledTimes(1)
+    expect(queue.readLog()).toEqual([])
   })
 
   it('does not wait long for a server that never answers', async () => {
@@ -245,6 +263,31 @@ describe('flushOfflineReviews', () => {
     expect(queue.getPendingReviewCount()).toBe(0)
   })
 
+  it('gives up a request without an answer and sends it again with the same id', async () => {
+    vi.useFakeTimers()
+    setLog(queued(), queued({ cardId: 8, clientReviewId: 'offline-later1' }))
+    // As fetch does: rejects with the abort, not with a TypeError
+    submitReview.mockImplementation(
+      (...args) =>
+        new Promise((_, reject) => {
+          const { signal } = args[4] as { signal: AbortSignal }
+          signal.addEventListener('abort', () => reject(signal.reason))
+        }),
+    )
+    const run = queue.flushOfflineReviews()
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(submitReview).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await run).toBe(0)
+    expect(queue.getPendingReviewCount()).toBe(2) // both still wait, no attempt counted
+    expect(queue.readLog()[0].attempts).toBeUndefined()
+
+    serverWorks()
+    expect(await queue.flushOfflineReviews()).toBe(2)
+    expect(sentIds()).toEqual(['offline-again01', 'offline-later1'])
+    expect(showError).not.toHaveBeenCalled()
+  })
+
   it('discards only the stuck ratings', async () => {
     setLog(
       queued({ attempts: queue.MAX_SYNC_ATTEMPTS }),
@@ -265,6 +308,7 @@ describe('flushOfflineReviews', () => {
 
     expect(await queue.flushOfflineReviews()).toBe(1)
     expect(submitReview.mock.calls[2][3]).toBeUndefined() // no session id
+    expect(showError).toHaveBeenCalledTimes(1) // for the one that was refused
     expect(queue.getPendingReviewCount()).toBe(0)
   })
 
@@ -319,15 +363,26 @@ describe('study lists', () => {
 
   it('keep a saved rating as long as another list needs it', async () => {
     serverWorks()
-    vi.useFakeTimers({ now: RATED_AT + 25 * 60 * 60_000, toFake: ['Date'] }) // a day later
+    vi.useFakeTimers({ now: RATED_AT, toFake: ['Date'] })
     queue.storeStudyList(1, [card(7)], queue.nextSeq())
     queue.storeStudyList('mixed:1,2', [card(7), card(9)], queue.nextSeq())
     await queue.saveRating(rating())
 
+    vi.setSystemTime(RATED_AT + 25 * 60 * 60_000) // a day later
     queue.storeStudyList(1, [], queue.nextSeq())
     expect(openIds('mixed:1,2')).toEqual({ next: 9, count: 1 })
     queue.storeStudyList('mixed:1,2', [card(9)], queue.nextSeq())
     expect(queue.readLog()).toEqual([])
+  })
+
+  it('know a rating that waited for days and was confirmed while they were on their way', async () => {
+    setLog(queued({ rating: 4 })) // days old
+    serverWorks()
+    const requested = queue.nextSeq() // a mixed list, slow
+    await queue.flushOfflineReviews()
+    queue.storeStudyList(1, [], queue.nextSeq())
+    queue.storeStudyList('mixed:1,2', [card(7), card(9)], requested)
+    expect(openIds('mixed:1,2')).toEqual({ next: 9, count: 1 })
   })
 
   it('know a rating even if another list arrived in the meantime', async () => {
@@ -395,7 +450,7 @@ describe('update from 0.17.0', () => {
     expect(queue.getPendingReviewCount()).toBe(2)
     serverWorks()
     expect(await queue.flushOfflineReviews()).toBe(2)
-    expect(submitReview.mock.calls).toEqual([
+    expect(submitReview.mock.calls).toMatchObject([
       [7, 1, 4200, 3, { clientReviewId: '3f0c9a1e5b7d42c8', reviewedAt: '2026-12-27T18:20:00.000Z' }],
       [8, 3, 2100, undefined, { clientReviewId: '9d41e7b20c6f4a35', reviewedAt: '2026-12-27T18:21:00.000Z' }],
     ])

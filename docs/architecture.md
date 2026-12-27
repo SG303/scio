@@ -84,22 +84,27 @@ AGENTS.md.
   it, any other one is replayed on top. Learning steps after a replayed
   rating come from `requeueAfterRating` (the server's answer or, offline, the
   card's preview); SM-2 is not repeated in the browser. A confirmed entry is
-  deleted when it is a day old and every stored list with its card was
-  requested later.
+  deleted a day after its confirmation, once every stored list with its card
+  was requested later.
 
   There is one way to the server (`flushOfflineReviews`): oldest first, one
   at a time (on mount, on the `online` event, app-wide in `App.tsx` and with
   every rating), so a rating never overtakes an older one. Studying waits at
-  most 3 s for it. Every rating carries a random `client_review_id`
+  most 3 s for it, and a request without an answer is given up after 15 s
+  like one that did not reach the server. Every rating carries a random `client_review_id`
   (`lib/randomId.ts`, via `crypto.getRandomValues`; never
   `crypto.randomUUID()`, which only exists on HTTPS/localhost) and, unless it
-  is sent right away, its `reviewed_at`. Errors: network errors stop the run;
+  is sent right away, its `reviewed_at`. The id belongs to one showing of a
+  card, not to one tap: if an attempt seemed to fail but reached the server,
+  another rating for the same showing is answered with the first one, and the
+  page counts that. Errors: network errors stop the run;
   5xx/429 stop it too and count an attempt, after 5 attempts the automatic
   sync waits and `PendingReviewsNotice` (study page, dashboard) offers "Try
   again" or, after a confirmation, "Discard". In both cases the rating waits
   and studying goes on. A 400 for a completed session is resent without the
   session; other 4xx (404 deleted card, 409, 422) are permanent and dropped,
-  with the "Save failed" banner if the card is on screen. The banner also
+  with the "Save failed" banner if the card is on screen, else with a toast.
+  The banner also
   appears if a rating is neither on the server nor stored. A card that comes
   back after a rating without an answer has no previews (buttons show "—").
 
@@ -108,6 +113,9 @@ AGENTS.md.
   "Ratings still to be saved", and Exit just leaves (the session can be
   resumed that day). A session started without the server has no id, so its
   ratings count for the schedule and the streak but not for a session.
+  How to study (session, resumed session or without the server) is decided
+  once per visit; the check for an open session is not repeated afterwards,
+  or coming back to the tab would interrupt studying.
   Study requests use `networkMode: 'always'`: TanStack Query would otherwise
   pause them in flight mode, with the rating only in memory.
 

@@ -32,6 +32,8 @@ export interface LoggedRating {
   attempts?: number
   /** Set once the server has stored the rating; missing = it waits */
   confirmedSeq?: number
+  /** When that was (epoch ms), only for tidying up */
+  confirmedAt?: number
   /** The server's answer: the card's state after the rating */
   response?: ReviewResponse
 }
@@ -98,13 +100,13 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
  * Whether no list needs the entry any more. Waiting ones always stay, and
- * every one stays for a day: a list requested before the rating was confirmed
+ * every one stays for a day after it was confirmed: a list requested before
  * may still be on its way, also in another tab.
  */
 export function isObsolete(entry: LoggedRating, lists: StudyList[], now: number): boolean {
   return (
     !isWaiting(entry) &&
-    now - entry.queuedAt > DAY_MS &&
+    now - (entry.confirmedAt ?? entry.queuedAt) > DAY_MS &&
     !lists.some(
       (list) => isNewerThan(entry, list) && list.cards.some((card) => card.id === entry.cardId),
     )

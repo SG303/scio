@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, row, test } from './fixtures'
+import { expect, row, test, toast } from './fixtures'
 
 // Deck 1 (Planets) has three open cards: 1 "Red Planet", 4 "third planet" and
 // 5 "brightest rings". Deck 2 (Capitals) has two: 6 "Norway" and 7 "Kenya".
@@ -59,7 +59,7 @@ const leaveWaiting = (page: Page, cards: { cardId: number; rating?: number; atte
   )
 
 test.describe('the server is unreachable', () => {
-  test.use({ allowedErrors: [/ERR_FAILED|status of 500/] })
+  test.use({ allowedErrors: [/ERR_FAILED|status of (500|404)/] })
 
   test('rated cards stay away after a reload and count once', async ({ page }) => {
     const before = await stored(page)
@@ -166,6 +166,123 @@ test.describe('the server is unreachable', () => {
     await progress(page, '2 reviewed · 1 left')
     await expect(page.getByText('waiting to sync.')).toHaveCount(0)
     expect(await stored(page)).toBe(before + 2)
+  })
+
+  /** What the browser does when the user comes back to the tab. */
+  const focusTab = async (page: Page) => {
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')))
+    await page.clock.fastForward(5000) // time for retries
+  }
+
+  test('coming back to the tab after an offline start does not interrupt studying', async ({ page }) => {
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    await serverDown(page)
+    await page.reload()
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await serverBack(page)
+    await focusTab(page)
+    await rate(page, 'third planet', 'Easy')
+    await progress(page, '2 reviewed · 1 left')
+    await rate(page, 'brightest rings', 'Easy')
+    await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+  })
+
+  test('coming back to the tab during a server problem does not interrupt studying', async ({ page }) => {
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    await page.route('**/incomplete-session*', (route) => route.fulfill({ status: 500, json: { detail: 'Busy' } }))
+    await focusTab(page)
+    await rate(page, 'Red Planet', 'Good')
+    await focusTab(page)
+    await rate(page, 'third planet', 'Easy')
+    await rate(page, 'brightest rings', 'Easy')
+    await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+  })
+
+  test('a failed Exit while the next card slides in leaves that card usable', async ({ page }) => {
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    let refuse = () => {}
+    const held = new Promise<void>((resolve) => (refuse = resolve))
+    await page.route('**/complete', async (route) => {
+      await held
+      await route.fulfill({ status: 500, json: { detail: 'Busy' } })
+    })
+    await answerCard(page).click()
+    await page.clock.pauseAt('2026-03-11T10:10:00Z') // the card stays in motion
+    const saved = page.waitForResponse((response) => response.url().includes('/review'))
+    await page.getByRole('button', { name: /^Good/ }).click()
+    await (await saved).finished()
+    const leaving = page.waitForRequest('**/complete')
+    await page.getByRole('button', { name: 'Exit session' }).click()
+    await leaving
+    await page.clock.runFor(1000)
+    refuse()
+    await page.clock.resume()
+    await expect(page.getByRole('alert')).toContainText('Could not save your session')
+    await rate(page, 'third planet', 'Easy')
+    await progress(page, '2 reviewed · 1 left')
+  })
+
+  test('a request without an answer is given up, then the rating can be sent', async ({ page }) => {
+    const before = await stored(page)
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    const ids: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/review')) ids.push(request.postDataJSON().client_review_id)
+    })
+    await page.route('**/review*', () => {}) // never answered
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await page.unroute('**/review*')
+    await page.clock.fastForward(15_000)
+    await page.getByRole('button', { name: 'Sync now' }).click()
+    await expect(page.getByText('waiting to sync.')).toHaveCount(0)
+    expect(await stored(page)).toBe(before + 1)
+    expect(new Set(ids).size).toBe(1)
+  })
+
+  test('a rating refused after studying went on is reported', async ({ page }) => {
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    let refuse = () => {}
+    const held = new Promise<void>((resolve) => (refuse = resolve))
+    await page.route('**/review*', async (route) => {
+      await held
+      await route.fulfill({ status: 404, json: { detail: 'Card not found' } })
+    })
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    refuse()
+    await expect(toast(page)).toContainText('A rating could not be saved')
+  })
+
+  test('another rating for the same card does not count twice while the first is on its way', async ({ page }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('full', 'QuotaExceededError')
+      }
+    })
+    const before = await stored(page)
+    await openDeck(page, 1)
+    let send = () => {}
+    const held = new Promise<void>((resolve) => (send = resolve))
+    await page.route('**/review*', async (route) => {
+      await held
+      await route.continue()
+    })
+    await rate(page, 'Red Planet', 'Good')
+    await expect(page.getByRole('alert')).toContainText('Your rating was not saved')
+    send()
+    await expect.poll(() => stored(page)).toBe(before + 1)
+    await page.getByRole('button', { name: /^Easy/ }).click()
+    await progress(page, '1 reviewed · 2 left')
+    expect(await stored(page)).toBe(before + 1)
+    // The first one counts, and the page says so
+    await expect(page.getByText('Good1', { exact: true })).toBeVisible()
   })
 
   test('a rating the browser cannot store is not shown as saved', async ({ page }) => {

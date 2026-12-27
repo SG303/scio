@@ -16,6 +16,8 @@ and uses [Semantic Versioning](https://semver.org/).
   even if you reload, and are sent once you are online.
 - A study session no longer ends while some of its ratings still wait on your
   device. The study page says what waits and lets you send or discard it.
+- If the server refuses a waiting rating for good, a message says so. Before,
+  the rating disappeared without a word.
 - Practice tests: an answer you click right after opening a new test is saved
   at once. Before, a message could say that it was not saved.
 
