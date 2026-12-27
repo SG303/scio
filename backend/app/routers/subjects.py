@@ -84,7 +84,7 @@ async def list_subjects(db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(TestConfig.subject_id, func.count(Test.id))
         .join(Test, Test.config_id == TestConfig.id)
-        .where(TestConfig.subject_id.isnot(None))
+        .where(TestConfig.subject_id.isnot(None), Test.status == "completed")
         .group_by(TestConfig.subject_id)
     )
     tests_taken_by_subject = dict(result.all())
@@ -215,7 +215,7 @@ async def get_subject(subject_id: int, db: AsyncSession = Depends(get_db)):
 
     for tc in test_configs:
         completed_tests = [t for t in tc.tests if t.status == "completed"]
-        tests_taken = len(tc.tests)
+        tests_taken = len(completed_tests)
         total_tests_taken += tests_taken
 
         best_score = None

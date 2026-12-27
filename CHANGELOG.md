@@ -13,6 +13,9 @@ and uses [Semantic Versioning](https://semver.org/).
   typing.
 - A resumed study session can be finished when the clock of your device is
   behind the server.
+- A subject counts a test as taken only once it is finished.
+- On phones, the buttons at the bottom of dialogs no longer touch each other,
+  and messages no longer cover the bottom navigation.
 
 ### Changed
 

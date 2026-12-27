@@ -60,3 +60,10 @@ test.describe('refused by the server', () => {
     await expect(row(page, 'Basic Astronomy')).toBeVisible()
   })
 })
+
+test('a test counts as taken once it is finished', async ({ page }) => {
+  await page.goto('/subjects/1')
+  await expect(row(page, 'Planets check')).toContainText('3 questions · 1 taken · Best 67%')
+  await expect(row(page, 'Solar system basics')).toContainText('3 questions')
+  await expect(row(page, 'Solar system basics')).not.toContainText('taken')
+})
