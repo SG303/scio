@@ -25,6 +25,9 @@ and uses [Semantic Versioning](https://semver.org/).
   [GHSA-hqmv-qgp3-jx75](https://github.com/advisories/GHSA-hqmv-qgp3-jx75))
   and `terser`
   ([GHSA-6jpm-p5cq-9q44](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)).
+- Updated `postcss-selector-parser` (processes the app's styles during the
+  build) from 6.1.5 to 6.1.6
+  ([GHSA-67xj-gfww-g738](https://github.com/advisories/GHSA-67xj-gfww-g738)).
 
 ### Changed
 
