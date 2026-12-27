@@ -153,7 +153,7 @@ jobs:
   # the release.
   release:
     name: Release
-    needs: [release-metadata, backend-tests, frontend-checks, docker-smoke]
+    needs: [release-metadata, backend-tests, frontend-checks, browser-tests, docker-smoke]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

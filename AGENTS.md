@@ -85,6 +85,7 @@ tests at real data or a real AI.
   locally, with the browser from Playwright's Docker image. CI runs the
   behavior tests only: Dependabot updates Playwright (and with it the browser)
   on its own, which would turn that check red until someone renews the images.
+- The CI job "Browser tests" is required for merging, and a release waits for it.
 - For a change that can affect the look, run `npm run test:visual` on `main`
   first. If it already differs there (e.g. after a browser update), renew the
   images in a separate commit before you start.
@@ -176,8 +177,8 @@ or the cross-origin protection, read the matching section of
   bump versions for every change.
 - `backend/app/VERSION` is the authoritative version; sync the frontend with
   `python3 scripts/release.py prepare X.Y.Z`. Prepare the version in the PR of
-  the change. After the merge, `.github/workflows/tests.yml` runs all tests and
-  the Docker smoke test, then publishes GHCR image → tag `vX.Y.Z` → GitHub
+  the change. After the merge, `.github/workflows/tests.yml` runs all tests
+  (browser tests included) and the Docker smoke test, then publishes GHCR image → tag `vX.Y.Z` → GitHub
   release. Never push a release tag by hand.
 - **Merging a new version publishes it.** `cpm` or `yolo` on a user-visible
   change counts as a publication request: include the next version in the same

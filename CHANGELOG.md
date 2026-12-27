@@ -6,12 +6,14 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.17.0] - 2026-12-27
+
 ### Fixed
 
 - Lecture notes: the last characters are no longer lost when you close the
   editor, switch to another lecture, finish it or reload the page right after
   typing.
-- A resumed study session can be finished when the clock of your device is
+- You can finish a resumed study session even if the clock of your device is
   behind the server.
 - A subject counts a test as taken only once it is finished.
 - On phones, the buttons at the bottom of dialogs no longer touch each other,
@@ -19,15 +21,15 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- Updated React, the library behind the user interface, from version 18 to 19.
-  Nothing changes in how Scio looks or works.
-- Updated Tailwind CSS, which provides the styles, from version 3 to 4. Scio
-  looks the same as before.
+- Updated the technical basis of the user interface: React from version 18 to
+  19 and Tailwind CSS from version 3 to 4. Scio looks and works as before.
 
 ### Upgrade notes
 
-- Scio now needs Chrome 111, Safari 16.4 (iOS 16.4), Firefox 128 or newer. In
-  older browsers, colors and layout can be broken.
+- Check your browser before you update: Scio now needs Chrome 111, Safari 16.4
+  (iPhone and iPad: iOS 16.4) or Firefox 128, or a newer version. In older
+  browsers, colors and layout can be broken.
+- Your data stays as it is: the database, volumes and settings do not change.
 
 ## [v0.16.0] - 2026-12-27
 
