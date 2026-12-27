@@ -31,8 +31,8 @@ export default function TakeTest() {
   
   // Track if we've already attempted to start the test to prevent multiple calls
   const hasAttemptedStart = useRef(false)
-  // P3.1: cap automatic start retries so a down backend can't loop forever
-  const startAttempts = useRef(0)
+  // The start with its retries; the server refuses answers before it is done
+  const startRequest = useRef<Promise<void> | null>(null)
 
   const { data: test, isLoading, error } = useQuery({
     queryKey: queryKeys.test(testId),
@@ -41,18 +41,23 @@ export default function TakeTest() {
     refetchInterval: false,
   })
 
-  // TanStack Query v5: mutate is referentially stable — the destructured
+  // TanStack Query v5: mutateAsync is referentially stable — the destructured
   // function is what the start effect can depend on
-  const { mutate: startTest, isPending: startPending } = useMutation({
+  const { mutateAsync: startTest } = useMutation({
     mutationFn: () => testsApi.start(parseInt(testId!)),
+    // P3.1: a few retries only, so a down backend can't loop forever
+    retry: 2,
+    retryDelay: 500,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.test(testId) })
     },
   })
 
   const answerMutation = useMutation({
-    mutationFn: ({ questionId, answer }: { questionId: number; answer: number }) =>
-      testsApi.submitAnswer(parseInt(testId!), questionId, answer),
+    mutationFn: async ({ questionId, answer }: { questionId: number; answer: number }) => {
+      await startRequest.current
+      return testsApi.submitAnswer(parseInt(testId!), questionId, answer)
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.test(testId) })
     },
@@ -79,23 +84,18 @@ export default function TakeTest() {
   useEffect(() => {
     if (
       test?.status === 'generated' &&
-      !startPending &&
       !hasAttemptedStart.current
     ) {
       hasAttemptedStart.current = true
-      startAttempts.current += 1
-      startTest(undefined, {
-        onError: (error) => {
+      startRequest.current = startTest().then(
+        () => {},
+        (error) => {
           console.error('Failed to start test:', error)
-          if (startAttempts.current < 3) {
-            hasAttemptedStart.current = false // Allow retry on error
-          } else {
-            toast.error('Could not start the test. Please reload the page.')
-          }
-        }
-      })
+          toast.error('Could not start the test. Please reload the page.')
+        },
+      )
     }
-  }, [test?.status, startPending, startTest])
+  }, [test?.status, startTest])
 
   // P2.2: navigate away as soon as the test reads as completed — a side
   // effect, so it belongs in an effect, not in the render body. The ref
