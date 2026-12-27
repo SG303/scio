@@ -228,3 +228,112 @@ test('a resumed session can be finished when the device clock is behind', async 
   await page.goto('/flashcards/1/study')
   await expect(page.getByRole('button', { name: 'Show answer' })).toBeVisible()
 })
+
+test.describe('ratings that wait on this device', () => {
+  test.use({ allowedErrors: [/status of 500|ERR_FAILED/] })
+
+  /** Puts ratings into the offline queue, as a session without a connection leaves them. */
+  const leaveWaiting = (page: Page, cards: { cardId: number; attempts?: number; sessionId?: number }[]) =>
+    page.addInitScript((entries) => {
+      if (sessionStorage.getItem('seeded')) return
+      sessionStorage.setItem('seeded', 'yes')
+      localStorage.setItem('scio:offline:reviews', JSON.stringify(entries))
+    }, cards.map((card) => ({
+      rating: 3,
+      timeTakenMs: 1000,
+      queuedAt: Date.parse('2026-03-11T09:59:00Z') + card.cardId,
+      clientReviewId: `waiting-card-${card.cardId}`,
+      ...card,
+    })))
+  const waitingTitle = (page: Page) => page.getByRole('heading', { name: 'Ratings still to be saved' })
+
+  test('stuck ratings are not "all caught up": sync them from there', async ({ page }) => {
+    // Both due cards of the deck, after five failed attempts
+    await leaveWaiting(page, [{ cardId: 6, attempts: 5 }, { cardId: 7, attempts: 5 }])
+    await page.goto('/flashcards/2/study')
+    await expect(waitingTitle(page)).toBeVisible()
+    await expect(page.getByText('All caught up')).toHaveCount(0)
+    await expect(page.getByText('2 ratings could not be saved to the server after several tries.')).toBeVisible()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText('All caught up')).toBeVisible()
+  })
+
+  test('discarded ratings bring their cards back', async ({ page }) => {
+    await leaveWaiting(page, [{ cardId: 6, attempts: 5 }, { cardId: 7, attempts: 5 }])
+    await page.goto('/flashcards/2/study')
+    await page.getByRole('button', { name: 'Discard…' }).click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Show answer' })).toContainText('capital of Norway')
+  })
+
+  test('a session stays open until its waiting rating is saved in it', async ({ page }) => {
+    const session = await (await page.request.post('/api/flashcards/sessions', { data: { deck_id: 2 } })).json()
+    await page.request.post(`/api/flashcards/cards/6/review?session_id=${session.id}`, { data: { rating: 3 } })
+    await leaveWaiting(page, [{ cardId: 7, sessionId: session.id }])
+    // The server has a problem for a moment
+    await page.route('**/review?*', (route) => route.fulfill({ status: 500, json: { detail: 'Busy' } }))
+
+    await page.goto('/flashcards/2/study')
+    await page.getByRole('button', { name: 'Continue Session' }).click()
+    await expect(waitingTitle(page)).toBeVisible()
+    const stored = async () => (await page.request.get(`/api/flashcards/sessions/${session.id}`)).json()
+    expect((await stored()).completed_at).toBeNull()
+
+    await page.unroute('**/review?*')
+    await page.getByRole('button', { name: 'Sync now' }).click()
+    await page.getByRole('button', { name: 'Continue Session' }).click()
+    await expect(page.getByText('All caught up')).toBeVisible()
+    await expect.poll(async () => (await stored()).cards_reviewed).toBe(2)
+  })
+
+  test('the last card does not finish a session while ratings wait', async ({ page }) => {
+    await leaveWaiting(page, [{ cardId: 6, attempts: 5 }])
+    await page.goto('/flashcards/2/study')
+    await expect(page.getByRole('button', { name: 'Show answer' })).toContainText('capital of Kenya')
+    await page.getByRole('button', { name: 'Show answer' }).click()
+    await page.getByRole('button', { name: /^Easy/ }).click()
+    await expect(waitingTitle(page)).toBeVisible()
+  })
+
+  test('a server that never answers does not block studying', async ({ page }) => {
+    await leaveWaiting(page, [{ cardId: 1 }])
+    const sent: string[] = []
+    await page.route('**/review*', (route) => {
+      sent.push(route.request().postDataJSON().client_review_id) // and no answer
+    })
+    await page.goto('/flashcards/1/study')
+    const card = page.getByRole('button', { name: 'Show answer' })
+    await expect(card).toContainText('third planet', { timeout: 10_000 })
+    await card.click()
+    await page.getByRole('button', { name: /^Easy/ }).click()
+    await expect(page.getByText('1 reviewed · 1 left')).toBeVisible({ timeout: 10_000 })
+    // One request at a time, and the new rating waits behind the old one
+    expect(sent).toEqual(['waiting-card-1'])
+    const queue = await page.evaluate(() => JSON.parse(localStorage.getItem('scio:offline:reviews')!))
+    expect(queue.map((entry: { cardId: number }) => entry.cardId)).toEqual([1, 4])
+  })
+
+  test('an old copy on the device leaves out cards with a waiting rating', async ({ page }) => {
+    await page.goto('/flashcards/1/study')
+    await expect(page.getByText('3 left')).toBeVisible()
+    // As the version before left it: a rating, but the card still in the copy
+    await page.route('**/api/**', (route) => route.abort())
+    await leaveWaiting(page, [{ cardId: 1 }])
+    await page.reload()
+    await expect(page.getByText('0 reviewed · 2 left')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Show answer' })).toContainText('third planet')
+  })
+
+  test('a card in a learning step stays in the session while its rating is stuck', async ({ page }) => {
+    await page.goto('/flashcards/2/study')
+    await expect(page.getByText('2 left')).toBeVisible()
+    await page.route('**/api/**', (route) => route.abort())
+    await page.getByRole('button', { name: 'Show answer' }).click()
+    await page.getByRole('button', { name: /^Again/ }).click()
+    await expect(page.getByText('1 reviewed · 2 left')).toBeVisible()
+    await page.unroute('**/api/**')
+    await page.route('**/review*', (route) => route.fulfill({ status: 500, json: { detail: 'Busy' } }))
+    await page.reload()
+    await expect(page.getByText('0 reviewed · 2 left')).toBeVisible()
+  })
+})

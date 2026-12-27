@@ -12,8 +12,8 @@ and uses [Semantic Versioning](https://semver.org/).
   editor, switch to another lecture, finish it or reload the page right after
   typing.
 - Studying without a connection: cards you already rated no longer come back
-  after a reload, and a rating that waits on the device is sent before the
-  cards are loaded again, so no card is rated twice.
+  after a reload, and no card is rated twice. While ratings still wait on the
+  device, the study page says so and lets you send or discard them.
 - A resumed study session can be finished when the clock of your device is
   behind the server.
 - A subject counts a test as taken only once it is finished.
