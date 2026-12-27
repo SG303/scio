@@ -106,6 +106,9 @@ function EditorSession({
   const saved = useRef<LectureDraft>(start.serverCopy)
   const timer = useRef<number>(undefined)
   const inflight = useRef<Promise<boolean> | null>(null)
+  const editorFlush = useRef<(() => void) | null>(null)
+  // Takes over what was typed last; needed before `latest` is read
+  const pullEditor = () => editorFlush.current?.()
 
   const saveMutation = useMutation({
     mutationFn: (draft: LectureDraft) =>
@@ -125,8 +128,9 @@ function EditorSession({
   }
 
   const save = async (): Promise<boolean> => {
-    window.clearTimeout(timer.current)
     while (inflight.current) await inflight.current
+    pullEditor()
+    window.clearTimeout(timer.current)
     if (!isDirty()) return true
     const snapshot = { ...latest.current }
     setStatus('saving')
@@ -158,9 +162,20 @@ function EditorSession({
       inflight.current = null
     }
   }
+  // Before the editor closes: typing goes on while a save is running
+  const saveAll = async (): Promise<boolean> => {
+    let ok: boolean
+    do {
+      ok = await save()
+      pullEditor()
+    } while (ok && isDirty())
+    return ok
+  }
   const saveRef = useRef(save)
+  const saveAllRef = useRef(saveAll)
   useEffect(() => {
     saveRef.current = save
+    saveAllRef.current = saveAll
   })
 
   const update = (changes: Partial<LectureDraft>) => {
@@ -173,7 +188,7 @@ function EditorSession({
   // Close/switch flushes through the provider; a restored draft syncs at once
   useEffect(() => {
     const pending = timer
-    registerFlush(() => saveRef.current())
+    registerFlush(() => saveAllRef.current())
     if (start.restored) pending.current = window.setTimeout(() => void saveRef.current(), 0)
     return () => {
       registerFlush(null)
@@ -188,6 +203,13 @@ function EditorSession({
     window.addEventListener('beforeunload', onBeforeUnload)
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [status])
+
+  // Leaving the page: keep the last words as a draft on this device
+  useEffect(() => {
+    const onPageHide = () => editorFlush.current?.()
+    window.addEventListener('pagehide', onPageHide)
+    return () => window.removeEventListener('pagehide', onPageHide)
+  }, [])
 
   // Full-screen editor: the page behind must not scroll
   useEffect(() => {
@@ -239,6 +261,7 @@ function EditorSession({
 
   const startFormatting = async (modelId?: number) => {
     setFinishOpen(false)
+    pullEditor()
     setEditorContent(latest.current.content)
     setMode('formatting')
     // The AI must see exactly what is on the server
@@ -266,6 +289,7 @@ function EditorSession({
   }
 
   const openCompare = () => {
+    pullEditor()
     setEditorContent(latest.current.content)
     setMode('compare')
   }
@@ -380,6 +404,7 @@ function EditorSession({
                   defaultValue={editorContent}
                   onChange={(content) => update({ content })}
                   onUploadImage={uploadImage}
+                  flushRef={editorFlush}
                 />
               </Suspense>
             </div>

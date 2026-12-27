@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { Crepe } from '@milkdown/crepe'
 import '@milkdown/crepe/theme/common/style.css'
 import './markdown-editor.css'
@@ -9,6 +9,11 @@ type MarkdownEditorProps = {
   onChange: (markdown: string) => void
   /** Uploads a pasted, dropped or picked image and resolves to its URL. */
   onUploadImage: (file: File) => Promise<string>
+  /**
+   * Set while the editor is mounted. The editor reports changes a moment
+   * after typing; calling this reports them right away.
+   */
+  flushRef: RefObject<(() => void) | null>
 }
 
 /**
@@ -16,7 +21,7 @@ type MarkdownEditorProps = {
  * "/" opens the block menu, images can be pasted or dropped.
  * Loaded lazily — Crepe is large and only needed while writing notes.
  */
-export default function MarkdownEditor({ defaultValue, onChange, onUploadImage }: MarkdownEditorProps) {
+export default function MarkdownEditor({ defaultValue, onChange, onUploadImage, flushRef }: MarkdownEditorProps) {
   const rootRef = useRef<HTMLDivElement>(null)
   const onChangeRef = useRef(onChange)
   const onUploadRef = useRef(onUploadImage)
@@ -47,13 +52,15 @@ export default function MarkdownEditor({ defaultValue, onChange, onUploadImage }
       listener.markdownUpdated((_ctx, markdown, previous) => {
         if (markdown !== previous) onChangeRef.current(markdown)
       })
+      flushRef.current = () => listener.flush()
     })
     const ready = crepe.create()
 
     return () => {
+      flushRef.current = null
       void ready.then(() => crepe.destroy()).finally(() => mount.remove())
     }
-  }, [])
+  }, [flushRef])
 
   return <div ref={rootRef} className="scio-editor" />
 }
