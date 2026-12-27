@@ -1,4 +1,3 @@
-import type { Page } from '@playwright/test'
 import { choose, expect, row, rowAction, test, toast } from './fixtures'
 
 test('study a deck with keyboard and buttons, resume after a reload', async ({ page }) => {
@@ -150,81 +149,4 @@ test('assign a deck to a subject and delete a deck', async ({ page }) => {
   await rowAction(page, 'Rivers', 'Delete')
   await page.getByRole('dialog', { name: 'Delete Deck' }).getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText('Rivers', { exact: true })).toHaveCount(0)
-})
-
-test.describe('without a connection to the server', () => {
-  test.use({ allowedErrors: [/ERR_FAILED/] })
-
-  const answer = async (page: Page, question: string, rating: RegExp) => {
-    const card = page.getByRole('button', { name: 'Show answer' })
-    await expect(card).toContainText(question)
-    await card.click()
-    await page.getByRole('button', { name: rating }).click()
-  }
-  const reviewCounts = async (page: Page) => {
-    const { per_deck } = await (await page.request.get('/api/flashcards/analytics')).json()
-    return per_deck.find((deck: { deck_id: number }) => deck.deck_id === 1).review_count as number
-  }
-
-  test('rated cards do not come back after a reload and count once', async ({ page }) => {
-    const before = await reviewCounts(page)
-    await page.goto('/flashcards/1/study')
-    // One rating reaches the server, the next one stays on the device
-    await answer(page, 'Red Planet', /^Good/)
-    await expect(page.getByText('1 reviewed · 2 left')).toBeVisible()
-    await page.route('**/api/**', (route) => route.abort())
-    await answer(page, 'third planet', /^Easy/)
-    await expect(page.getByText('2 reviewed · 1 left')).toBeVisible()
-
-    await page.reload()
-    await expect(page.getByText('0 reviewed · 1 left')).toBeVisible()
-    // A card that is still being learned does come back
-    await answer(page, 'brightest rings', /^Again/)
-    await expect(page.getByText('1 reviewed · 1 left')).toBeVisible()
-    await page.reload()
-    await answer(page, 'brightest rings', /^Easy/)
-    await expect(page.getByText('Session complete')).toBeVisible()
-
-    await page.goto('/flashcards/1/study')
-    await expect(page.getByText('All caught up')).toBeVisible()
-
-    await page.unroute('**/api/**')
-    await page.goto('/flashcards')
-    await expect(row(page, 'Planets')).toContainText('All caught up')
-    expect(await reviewCounts(page)).toBe(before + 4)
-  })
-
-  test('back online, waiting ratings are sent before the cards are loaded', async ({ page }) => {
-    await page.goto('/flashcards/1/study')
-    await answer(page, 'Red Planet', /^Good/)
-    await expect(page.getByText('1 reviewed · 2 left')).toBeVisible()
-    await page.route('**/api/**', (route) => route.abort())
-    await answer(page, 'third planet', /^Easy/)
-    await expect(page.getByText('2 reviewed · 1 left')).toBeVisible()
-    await page.unroute('**/api/**')
-
-    // A slow connection for ratings
-    await page.route('**/review*', async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 1500))
-      await route.continue()
-    })
-    await page.reload()
-    await page.getByRole('button', { name: 'Continue Session' }).click()
-    await expect(page.getByRole('button', { name: 'Show answer' })).toContainText('brightest rings')
-    await expect(page.getByText('0 reviewed · 1 left')).toBeVisible()
-  })
-})
-
-test('a resumed session can be finished when the device clock is behind', async ({ page }) => {
-  const session = await (await page.request.post('/api/flashcards/sessions', { data: { deck_id: 1 } })).json()
-  await page.request.post(`/api/flashcards/cards/1/review?session_id=${session.id}`, { data: { rating: 3 } })
-  await page.clock.setSystemTime('2026-03-11T09:50:00Z')
-  await page.goto('/flashcards/1/study')
-  await page.getByRole('button', { name: 'Continue Session' }).click()
-  await expect(page.getByText('2 left')).toBeVisible()
-  await page.getByRole('button', { name: 'Exit session' }).click()
-  await expect(page).toHaveURL('/flashcards/1')
-  // Closed for good: the next visit starts fresh
-  await page.goto('/flashcards/1/study')
-  await expect(page.getByRole('button', { name: 'Show answer' })).toBeVisible()
 })

@@ -68,13 +68,7 @@ AGENTS.md.
   counts as mastered at an interval of 21+ days, regardless of EF.
 - **Offline study (P6.4): localStorage queue.** A deck's study queue is
   mirrored to `localStorage` on load (if the browser refuses, the session
-  says it cannot continue offline). Every rating, live or queued, also
-  updates the mirrored queues that contain the card
-  (`updateCachedStudyQueues`): it leaves them, or moves to the end while it
-  is still in a learning step. Without that, a reload offline offered rated
-  cards again. When the server is back, the study page sends the waiting
-  ratings before it loads the cards and leaves out cards whose rating could
-  still not be sent (`withoutPendingCards`), so no card is rated twice. Ratings that cannot reach the server go
+  says it cannot continue offline). Ratings that cannot reach the server go
   into a queue (`lib/offlineQueue.ts`) and are replayed **in order** (on
   mount, on the `online` event and app-wide in `App.tsx`). Every rating
   carries a random `client_review_id` (`lib/randomId.ts`, via
@@ -232,11 +226,7 @@ AGENTS.md.
   `LectureEditorProvider` in `main.tsx`) survives navigation; minimised, the
   editor stays mounted. Autosave 1.2 s after the last change; every change is
   also written to `localStorage` (`scio-lecture-draft:<id>`) and wins on the
-  next open until the server confirms it. Milkdown reports changes 200 ms
-  late, so everything that needs the current text (save, close, switch,
-  Ctrl+S, finish, compare, `pagehide`) first calls the listener's `flush()`
-  through `flushRef`; closing repeats the save until nothing new was typed.
-  Caution: `db_backup.py` only backs
+  next open until the server confirms it. Caution: `db_backup.py` only backs
   up the DB, not the images in the uploads volume.
 - **Finishing a lecture (AI formatting):** `POST /api/lectures/{id}/format`
   (`services/lecture_formatter.py`) fixes spelling and structures the
