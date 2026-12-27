@@ -76,7 +76,8 @@ export function Toaster() {
           </div>
         </ToastPrimitive.Root>
       ))}
-      <ToastPrimitive.Viewport className="fixed bottom-0 right-0 z-[100] flex max-h-screen w-full max-w-sm flex-col gap-2 p-4 outline-hidden" />
+      {/* Below lg, toasts sit above the bottom navigation (AppLayout) */}
+      <ToastPrimitive.Viewport className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-0 z-[100] flex max-h-screen w-full max-w-sm flex-col gap-2 p-4 outline-hidden lg:bottom-0" />
     </ToastPrimitive.Provider>
   )
 }

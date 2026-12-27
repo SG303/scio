@@ -1,4 +1,5 @@
-import { expect, test } from './fixtures'
+import type { Locator } from '@playwright/test'
+import { choose, expect, rowAction, test, toast } from './fixtures'
 
 test('menus and dialogs work with the keyboard and give the focus back', async ({ page }) => {
   await page.goto('/')
@@ -63,4 +64,31 @@ test('main areas, dashboard numbers and unknown addresses', async ({ page }) => 
   await page.goto('/does-not-exist')
   await page.getByRole('link', { name: 'Back to Dashboard' }).click()
   await expect(page).toHaveURL('/')
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  const box = async (locator: Locator) => (await locator.boundingBox())!
+
+  test('dialog buttons have a gap', async ({ page }) => {
+    await page.goto('/tests')
+    await rowAction(page, 'Planets check', 'Delete')
+    const dialog = page.getByRole('dialog', { name: 'Delete Test' })
+    await expect(dialog).toHaveCSS('opacity', '1')
+    const [first, second] = [
+      await box(dialog.getByRole('button', { name: 'Delete' })),
+      await box(dialog.getByRole('button', { name: 'Cancel' })),
+    ]
+    expect(second.y - (first.y + first.height)).toBeGreaterThanOrEqual(7)
+  })
+
+  test('toasts leave the bottom navigation free', async ({ page }) => {
+    await page.goto('/settings')
+    await choose(page, page.getByLabel('Default model'), 'Gamma')
+    await expect(toast(page)).toHaveText('Settings saved.')
+    const message = await box(toast(page))
+    const nav = await box(page.getByRole('navigation', { name: 'Main' }))
+    expect(message.y + message.height).toBeLessThanOrEqual(nav.y)
+  })
 })

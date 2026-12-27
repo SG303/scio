@@ -223,11 +223,15 @@ async def test_list_subjects_aggregates_config_and_deck_stats(stats_db):
 
     a = by_title["Subject A"]
     assert a.test_count == 1
-    assert a.total_tests_taken == 3  # all tests of the subject's configs (completed + generated)
+    assert a.total_tests_taken == 2  # only completed tests
     assert a.average_score == pytest.approx(85.0)  # avg of the two completed scores
     assert a.deck_count == 1
     assert a.total_cards == 3
     assert a.mastered_cards == 1
+
+    detail = await subjects_router.get_subject(subject_a.id, db)
+    assert detail.total_tests_taken == 2
+    assert [config.tests_taken for config in detail.test_configs] == [2]
 
     b = by_title["Subject B"]
     assert b.test_count == 0
