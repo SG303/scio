@@ -366,12 +366,12 @@ def build_app():
             await seed(db)
         return {"ok": True}
 
+    # Looked up by name, so a request never reaches any other file
+    files = {file.relative_to(DIST).as_posix(): file for file in DIST.rglob("*") if file.is_file()}
+
     @app.get("/{path:path}")
     async def frontend(path: str) -> FileResponse:
-        file = (DIST / path).resolve()
-        if file.is_file() and file.is_relative_to(DIST):
-            return FileResponse(file)
-        return FileResponse(DIST / "index.html")
+        return FileResponse(files.get(path, DIST / "index.html"))
 
     return app
 
