@@ -226,7 +226,11 @@ AGENTS.md.
   `LectureEditorProvider` in `main.tsx`) survives navigation; minimised, the
   editor stays mounted. Autosave 1.2 s after the last change; every change is
   also written to `localStorage` (`scio-lecture-draft:<id>`) and wins on the
-  next open until the server confirms it. Caution: `db_backup.py` only backs
+  next open until the server confirms it. Milkdown reports changes 200 ms
+  late, so everything that needs the current text (save, close, switch,
+  Ctrl+S, finish, compare, `pagehide`) first calls the listener's `flush()`
+  through `flushRef`; closing repeats the save until nothing new was typed.
+  Caution: `db_backup.py` only backs
   up the DB, not the images in the uploads volume.
 - **Finishing a lecture (AI formatting):** `POST /api/lectures/{id}/format`
   (`services/lecture_formatter.py`) fixes spelling and structures the

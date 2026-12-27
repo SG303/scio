@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, lectureSaved, row, rowAction, test, toast } from './fixtures'
 
 test('open a lecture, edit it, keep it open while browsing', async ({ page }) => {
@@ -90,5 +91,87 @@ test.describe('without a connection to the server', () => {
     await open.click()
     await expect(dock).toContainText('Offline note.')
     await expect(dock.getByRole('status')).toHaveText('Saved')
+  })
+})
+
+test.describe('text typed right before', () => {
+  // The editor reports changes 200 ms late. With the clock stopped that report
+  // never comes, so these tests only pass if Scio asks the editor itself.
+  const typeAndStopClock = async (page: Page) => {
+    await page.goto('/subjects/1')
+    await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
+    const dock = page.getByRole('dialog', { name: 'Lecture notes' })
+    await dock.getByText('for distances.').click()
+    await page.keyboard.press('End')
+    await page.clock.pauseAt('2026-03-11T11:00:00Z')
+    await page.keyboard.type(' Last words.')
+    await expect(dock).toContainText('Last words.')
+    return dock
+  }
+  const savedNotes = async (page: Page) => (await (await page.request.get('/api/lectures/1')).json()).content
+
+  test('closing is saved', async ({ page }) => {
+    const dock = await typeAndStopClock(page)
+    await dock.getByRole('button', { name: 'Close editor' }).click()
+    await expect(dock).toHaveCount(0)
+    expect(await savedNotes(page)).toContain('for distances. Last words.')
+  })
+
+  test('typing on while closing is saved', async ({ page }) => {
+    const dock = await typeAndStopClock(page)
+    // The first save takes a moment; the user keeps typing meanwhile
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    await page.route('**/api/lectures/1', async (route) => {
+      await held
+      await route.continue()
+    })
+    const saving = page.waitForRequest((request) => request.method() === 'PATCH')
+    await page.keyboard.press('Control+s')
+    await saving
+    await page.keyboard.type(' And more.')
+    await dock.getByRole('button', { name: 'Close editor' }).click()
+    release()
+    await expect(dock).toHaveCount(0)
+    expect(await savedNotes(page)).toContain('Last words. And more.')
+  })
+
+  test('opening another lecture is saved', async ({ page }) => {
+    await page.request.post('/api/subjects/1/lectures', { data: { title: 'Second lecture' } })
+    const dock = await typeAndStopClock(page)
+    await dock.getByRole('button', { name: 'Minimize editor' }).click()
+    await page.getByRole('button', { name: 'Second lecture', exact: true }).click()
+    await page.clock.resume() // loading the other lecture needs timers
+    await expect(dock.getByLabel('Lecture title')).toHaveValue('Second lecture')
+    expect(await savedNotes(page)).toContain('for distances. Last words.')
+  })
+
+  test('formatting is sent to the server first', async ({ page }) => {
+    let atFormatting = ''
+    await page.route('**/api/lectures/1/format', async (route) => {
+      atFormatting = await savedNotes(page)
+      const lecture = await (await page.request.get('/api/lectures/1')).json()
+      await route.fulfill({ json: { ...lecture, original_content: lecture.content } })
+    })
+    const dock = await typeAndStopClock(page)
+    await dock.getByRole('button', { name: 'Finish lecture' }).click()
+    await expect(dock.getByRole('heading', { name: 'Review the formatting' })).toBeVisible()
+    expect(atFormatting).toContain('for distances. Last words.')
+
+    // Back in the editor, a comparison shows the newest text as well
+    await dock.getByRole('button', { name: 'Keep formatted' }).click()
+    await dock.getByText('Last words.').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' Newest.')
+    await dock.getByRole('button', { name: 'Compare with the text before formatting' }).click()
+    await expect(dock.getByRole('insertion')).toContainText('Newest.')
+  })
+
+  test('reloading the page is kept on the device', async ({ page }) => {
+    await typeAndStopClock(page)
+    await page.reload()
+    await page.clock.resume()
+    await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
+    await expect(page.getByRole('dialog', { name: 'Lecture notes' })).toContainText('Last words.')
   })
 })

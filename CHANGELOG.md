@@ -6,6 +6,14 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Lecture notes: the last characters are no longer lost when you close the
+  editor, switch to another lecture, finish it or reload the page right after
+  typing.
+- A resumed study session can be finished when the clock of your device is
+  behind the server.
+
 ### Changed
 
 - Updated React, the library behind the user interface, from version 18 to 19.
