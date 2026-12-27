@@ -172,8 +172,10 @@ cp -r uploads/ backup/uploads/
 ## Releases and updates
 
 Published versions are listed in [GitHub Releases](https://github.com/SG303/scio/releases)
-and [CHANGELOG.md](CHANGELOG.md). Tagged releases publish Docker images as
-`ghcr.io/sg303/scio:vX.Y.Z` and `latest` after all release checks pass.
+and [CHANGELOG.md](CHANGELOG.md). When a new version is merged to `main` and all
+checks pass, CI publishes the Docker image as `ghcr.io/sg303/scio:X.Y.Z` and
+`ghcr.io/sg303/scio:X.Y` (newest patch of that minor version). There is no
+`v` prefix and no maintained `latest` tag; versions up to 0.15.0 exist only as `vX.Y.Z`.
 The Compose template builds locally; it does not automatically follow releases.
 See [RELEASING.md](RELEASING.md) for versioning, release preparation, publication,
 backups, updates and rollback instructions for maintainers and AI agents.

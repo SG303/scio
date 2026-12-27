@@ -6,6 +6,17 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Docker images are now tagged `X.Y.Z` and `X.Y`, without a leading `v`. New
+  releases no longer update `latest`; images published earlier keep their tags.
+
+### Upgrade notes
+
+- If your Compose file uses `ghcr.io/sg303/scio:latest` or a `vX.Y.Z` tag,
+  switch to `X.Y.Z` (one fixed version) or `X.Y` (newest patch of that minor
+  version) from the next release on.
+
 ## [v0.15.0] - 2026-12-01
 
 ### Added
