@@ -60,7 +60,7 @@ export function DocumentPicker({ documents, selectedIds, onToggle, className }: 
                   type="button"
                   onClick={() => toggleBook(document.id)}
                   aria-expanded={isOpen}
-                  className="ml-3 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="ml-3 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-90')} />
                   {chapters.length} chapters

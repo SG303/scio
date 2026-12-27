@@ -92,7 +92,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <div className="container mx-auto flex h-14 items-center gap-6 px-4">
           <Link
             to="/"
-            className="flex shrink-0 items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex shrink-0 items-center gap-2 rounded-md focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
           >
             <img src="/scio_logo.svg" alt="" className="h-7 w-auto" />
             <span className="text-[15px] font-semibold tracking-tight">Scio</span>
@@ -108,7 +108,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                   aria-current={active ? 'page' : undefined}
                   className={cn(
                     'flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm transition-colors',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                     active
                       ? 'bg-secondary font-medium text-foreground'
                       : 'text-muted-foreground hover:bg-secondary/60 hover:text-foreground'
@@ -157,7 +157,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   'group flex flex-col items-center gap-1 rounded-md px-1 py-1 text-[11px] transition-colors',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                   active ? 'font-medium text-foreground' : 'text-muted-foreground'
                 )}
               >

@@ -245,7 +245,7 @@ function ChapterEditor({ document, proposal, onDone }: ChapterEditorProps) {
 
         {pages && <PageMap drafts={drafts} ends={ends} unitCount={unitCount} />}
 
-        <ol className="max-h-[45vh] divide-y overflow-y-auto rounded-xl border" aria-label="Chapters">
+        <ol className="max-h-[45vh] [&>*+*]:border-t overflow-y-auto rounded-xl border" aria-label="Chapters">
           {drafts.map((draft) => {
             const end = ends.get(draft.key)
             return (

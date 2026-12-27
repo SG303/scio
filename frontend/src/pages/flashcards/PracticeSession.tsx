@@ -250,7 +250,7 @@ export default function PracticeSession() {
               <h2 className="text-sm font-semibold">
                 Needed a repeat <span className="font-normal text-muted-foreground">{missedCards.length}</span>
               </h2>
-              <div className="divide-y overflow-hidden rounded-xl border bg-card">
+              <div className="[&>*+*]:border-t overflow-hidden rounded-xl border bg-card">
                 {missedCards.map((card) => (
                   <div key={card.id} className="flex items-center gap-3 px-4 py-2.5">
                     <p className="min-w-0 flex-1 truncate text-sm">{card.front}</p>

@@ -1,10 +1,143 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@plugin 'tailwindcss-animate';
+
+@custom-variant dark (&:is(.dark *));
+/* Tailwind 3 behavior: hover styles also apply on touch screens */
+@custom-variant hover (&:hover);
+
+@utility container {
+  margin-inline: auto;
+  padding-inline: 2rem;
+  @media (width >= --theme(--breakpoint-sm)) {
+    max-width: none;
+  }
+  @media (width >= 1400px) {
+    max-width: 1400px;
+  }
+}
 
 /*
- * Design tokens (HSL channels, consumed via hsl(var(--token)) in
- * tailwind.config.js). Neutral zinc-like grays carry the surfaces in both
+ * Tailwind 3 behavior: the gap goes above every child but the first. Tailwind 4
+ * puts it below, where it has no effect on inline children such as labels.
+ * This is added to the built-in utility, so the first rule switches that one's
+ * margins off: they are calculated from this variable, and "none" is no number.
+ */
+@utility space-y-* {
+  & > * {
+    --tw-space-y-reverse: none;
+  }
+
+  & > :not([hidden]) ~ :not([hidden]) {
+    margin-top: calc(var(--spacing) * --value(number));
+    margin-bottom: 0;
+  }
+}
+
+/* Tailwind 3 behavior: a transparent outline instead of none */
+@utility outline-hidden {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+/* inline: utilities use the variables below directly, so they follow the theme */
+@theme inline {
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+
+  --color-popover: hsl(var(--popover));
+  --color-popover-foreground: hsl(var(--popover-foreground));
+
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+
+  --color-success: hsl(var(--success));
+  --color-success-foreground: hsl(var(--success-foreground));
+
+  --color-warning: hsl(var(--warning));
+  --color-warning-foreground: hsl(var(--warning-foreground));
+
+  /* The two palette colors in use, with their Tailwind 3 values */
+  --color-red-500: #ef4444;
+  --color-emerald-500: #10b981;
+
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+
+  /* Shadows resolve to per-theme CSS variables. A var() value also neutralises
+     colored-shadow utilities such as shadow-primary/25, so no component can
+     reintroduce a glow. */
+  --shadow-sm: var(--shadow-sm);
+  --shadow: var(--shadow);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+  --shadow-2xl: var(--shadow-2xl);
+
+  /* Fixed line heights as in Tailwind 3. The relative ones of Tailwind 4 are
+     inherited differently by smaller text inside, e.g. text-[11px] badges. */
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl--line-height: 2rem;
+  --text-3xl--line-height: 2.25rem;
+  --text-4xl--line-height: 2.5rem;
+
+  --font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Tailwind 3 defaults that Tailwind 4 changed; the design relies on them */
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+
+  ::file-selector-button {
+    padding: 1px 6px;
+    color: buttontext;
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/*
+ * Design tokens (HSL channels, consumed via hsl(var(--token)) in the
+ * @theme block above). Neutral zinc-like grays carry the surfaces in both
  * themes; indigo is the single accent (--primary / --ring) for primary
  * actions and focus. Note: shadcn's --accent is the neutral hover surface
  * of ghost/outline controls, not a brand color.
@@ -133,12 +266,12 @@
  * edited by project rule) ships bg-black/80 + backdrop-blur. Calmer scrim
  * without blur; the two-class selector only matches that overlay.
  */
-.bg-black\/80.backdrop-blur-sm {
+.bg-black\/80.backdrop-blur-xs {
   background-color: rgb(0 0 0 / 0.4);
   backdrop-filter: none;
 }
 
-.dark .bg-black\/80.backdrop-blur-sm {
+.dark .bg-black\/80.backdrop-blur-xs {
   background-color: rgb(0 0 0 / 0.65);
 }
 

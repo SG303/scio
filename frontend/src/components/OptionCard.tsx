@@ -23,7 +23,7 @@ export function OptionCard({ selected, onClick, indicator, disabled, children }:
       disabled={disabled}
       className={cn(
         'flex w-full items-start gap-3 rounded-lg border p-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
         selected ? 'border-primary ring-1 ring-primary' : !disabled && 'hover:bg-accent/60'
       )}
     >

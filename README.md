@@ -80,7 +80,8 @@ docker compose logs -f
 
 ### 3. Access the App
 
-Open [http://localhost:8001](http://localhost:8001) in your browser.
+Open [http://localhost:8001](http://localhost:8001) in your browser. Scio needs Chrome 111, Safari 16.4,
+Firefox 128 or newer.
 
 #### Behind a reverse proxy (Traefik, nginx, Caddy)
 
@@ -292,7 +293,7 @@ scio/
 ## Tech Stack
 
 - **Backend**: FastAPI, SQLAlchemy, SQLite, aiosqlite
-- **Frontend**: React 19, TypeScript, Tailwind CSS, TanStack Query
+- **Frontend**: React 19, TypeScript, Tailwind CSS 4, TanStack Query
 - **AI**: OpenRouter API (access to multiple LLM providers)
 - **Theming**: Light/dark via semantic CSS variables — follows the system setting by default, with a Sun/Moon toggle persisting the choice in localStorage (`scio-theme`)
 - **Container**: Docker with multi-stage build

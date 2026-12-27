@@ -315,7 +315,7 @@ function EditorSession({
               disabled={mode === 'formatting'}
               aria-label="Lecture title"
               placeholder="Lecture title"
-              className="block w-full truncate rounded-sm bg-transparent text-[15px] font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="block w-full truncate rounded-sm bg-transparent text-[15px] font-semibold tracking-tight outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
           <SaveIndicator status={status} />
@@ -399,7 +399,7 @@ function EditorSession({
           <button
             type="button"
             onClick={() => setMinimized(false)}
-            className="flex min-w-0 items-center gap-2.5 rounded-md py-1.5 pl-2.5 pr-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 items-center gap-2.5 rounded-md py-1.5 pl-2.5 pr-2 text-left transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`Open notes: ${displayTitle}`}
           >
             <NotebookPen className="h-4 w-4 shrink-0 text-muted-foreground" />

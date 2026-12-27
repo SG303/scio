@@ -90,7 +90,7 @@ export function FlashcardStudy({
         tabIndex={0}
         aria-pressed={isFlipped}
         aria-label={isFlipped ? 'Hide answer' : 'Show answer'}
-        className="w-full max-w-2xl aspect-[4/3] sm:aspect-[3/2] max-h-[calc(100dvh-12rem)] perspective-1000 cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="w-full max-w-2xl aspect-[4/3] sm:aspect-[3/2] max-h-[calc(100dvh-12rem)] perspective-1000 cursor-pointer rounded-xl focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         onClick={handleFlip}
       >
         <div
@@ -109,7 +109,7 @@ export function FlashcardStudy({
           >
             <p className="text-xs font-medium text-muted-foreground">Question</p>
             <div className="flex flex-1 items-center justify-center overflow-auto py-4 text-center">
-              <p className="text-xl sm:text-2xl font-medium tracking-tight text-card-foreground leading-relaxed">
+              <p className="text-xl sm:text-2xl font-medium tracking-tight text-card-foreground leading-relaxed sm:leading-8">
                 {card.front}
               </p>
             </div>
@@ -136,7 +136,7 @@ export function FlashcardStudy({
               Answer
             </p>
             <div className="flex flex-1 items-center justify-center overflow-auto py-4 text-center">
-              <p className="text-lg sm:text-xl text-card-foreground leading-relaxed whitespace-pre-wrap">
+              <p className="text-lg sm:text-xl text-card-foreground leading-relaxed sm:leading-7 whitespace-pre-wrap">
                 {card.back}
               </p>
             </div>

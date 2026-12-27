@@ -10,6 +10,13 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Updated React, the library behind the user interface, from version 18 to 19.
   Nothing changes in how Scio looks or works.
+- Updated Tailwind CSS, which provides the styles, from version 3 to 4. Scio
+  looks the same as before.
+
+### Upgrade notes
+
+- Scio now needs Chrome 111, Safari 16.4 (iOS 16.4), Firefox 128 or newer. In
+  older browsers, colors and layout can be broken.
 
 ## [v0.16.0] - 2026-12-27
 

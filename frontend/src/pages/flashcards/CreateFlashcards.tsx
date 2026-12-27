@@ -407,7 +407,7 @@ function CreateFlashcardsWizard({
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Summary */}
-            <dl className="divide-y rounded-lg border text-sm">
+            <dl className="[&>*+*]:border-t rounded-lg border text-sm">
               {([
                 [targetDeck ? 'Adding to deck' : 'Title', formData.title],
                 ['Subject', (targetDeck ? subjects.find((s) => s.id === targetDeck.subject_id) : selectedSubject)?.title ?? 'No subject'],
