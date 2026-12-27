@@ -8,8 +8,27 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Studying without a connection: cards you already rated no longer come back
+  after a reload or when the connection returns, and no rating is stored
+  twice.
+- Studying in flight mode works: you can open a deck inside the app, go on
+  after each rating and leave with "Exit". Ratings are kept on your device
+  even if you reload, and are sent once you are online.
+- A study session no longer ends while some of its ratings still wait on your
+  device. The study page says what waits and lets you send or discard it.
 - Practice tests: an answer you click right after opening a new test is saved
   at once. Before, a message could say that it was not saved.
+
+### Changed
+
+- When the server has a problem while you rate a card, studying goes on and the
+  rating waits on your device. Before, the card was blocked with "Save failed".
+
+### Upgrade notes
+
+- After the update, open each deck once with a connection. Only then can you
+  study it without one again. Ratings that still wait on your device are kept
+  and sent.
 
 ## [v0.17.0] - 2026-12-27
 

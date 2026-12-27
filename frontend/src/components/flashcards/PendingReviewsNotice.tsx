@@ -58,6 +58,7 @@ export function PendingReviewsNotice({ className }: { className?: string }) {
             <Button
               size="sm"
               variant="destructive"
+              disabled={syncing}
               onClick={() => {
                 discardStuckReviews()
                 setConfirmDiscard(false)
@@ -76,7 +77,7 @@ export function PendingReviewsNotice({ className }: { className?: string }) {
               {stuck > 0 ? 'Try again' : 'Sync now'}
             </Button>
             {stuck > 0 && (
-              <Button size="sm" variant="ghost" onClick={() => setConfirmDiscard(true)}>
+              <Button size="sm" variant="ghost" disabled={syncing} onClick={() => setConfirmDiscard(true)}>
                 Discard…
               </Button>
             )}

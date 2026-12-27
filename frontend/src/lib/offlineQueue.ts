@@ -1,43 +1,39 @@
 import { flashcardsApi, ApiError } from '@/services/api'
+import { isObsolete, isWaiting, type LoggedRating, type StudyList } from '@/lib/openCards'
 import { randomId } from '@/lib/randomId'
-import type { ReviewResponse, StudyQueueResponse } from '@/types'
+import type { FlashcardStudy, ReviewResponse } from '@/types'
 
 /**
- * P6.4: offline studying support (single-user, localStorage-backed).
+ * P6.4: studying without a connection (single-user, localStorage-backed).
  *
- * - The study queue of each deck is cached on load, so an offline session
- *   can still show the cards that were due.
- * - Ratings that cannot reach the server land in a queue and are replayed
- *   in order. Every rating carries a client_review_id, so a replay that
- *   already reached the server is not stored twice, and its reviewed_at, so
- *   it is scheduled from when it was given.
- * - While the queue is not empty, new ratings go through it (after a flush
- *   attempt): a live rating must never overtake an older queued one, or the
- *   older one (e.g. an Again) would be applied last or lost.
+ * - The study list of each deck is stored exactly as the server sent it.
+ * - Every rating is written to the log before it is sent. There is one way to
+ *   the server (flushOfflineReviews): oldest first, one at a time, so a rating
+ *   never overtakes an older one. Every rating carries a client_review_id, so
+ *   sending it again never stores it twice, and its time.
+ * - A rating the server has stored stays in the log, marked as confirmed,
+ *   until no list needs it.
  *
- * Deliberately no IndexedDB or service-worker API coupling: the queue is
- * tiny (card id + rating + timing) and localStorage is sufficient.
+ * Which cards are open is not decided here but in lib/openCards.ts.
+ *
+ * Other tabs use the same storage: every change starts from what is stored at
+ * that moment, never from an earlier copy.
  */
 
-const QUEUE_PREFIX = 'scio:offline:queue:'
-const REVIEWS_KEY = 'scio:offline:reviews'
+// Same key and entry format as before the log: ratings that waited during an
+// update are found and sent
+const LOG_KEY = 'scio:offline:reviews'
+const LIST_PREFIX = 'scio:study:list:'
+const SEQ_KEY = 'scio:study:seq'
+// Up to 0.17.0: copies that may offer cards rated already
+const OLD_LIST_PREFIX = 'scio:offline:queue:'
 
 /** Server errors (5xx, 429) are retried this often before the entry needs
  * a manual retry or discard. */
 export const MAX_SYNC_ATTEMPTS = 5
 
-export interface OfflineReview {
-  cardId: number
-  rating: 1 | 2 | 3 | 4
-  timeTakenMs: number
-  sessionId?: number | null
-  /** When the rating was given (epoch ms) */
-  queuedAt: number
-  /** Missing in entries queued before ratings had ids */
-  clientReviewId?: string
-  /** Failed sync attempts with a server error */
-  attempts?: number
-}
+/** How long studying waits for ratings to be sent before it goes on. */
+const SEND_WAIT_MS = 3000
 
 /** The browser refused to store data (storage full, blocked or private mode). */
 export class OfflineStorageError extends Error {
@@ -57,167 +53,271 @@ function isTransientServerError(err: unknown): boolean {
 }
 
 /**
- * A cached queue is sufficient to start a local-only learning session after a
+ * A stored list is sufficient to start a local-only learning session after a
  * reload. Restrict this to real network failures so a 404/permission error is
  * not masked as offline mode.
  */
-export function canStartOfflineStudy(
-  sessionCheckError: unknown,
-  cachedQueue: StudyQueueResponse | null,
-): boolean {
-  return isNetworkError(sessionCheckError) && cachedQueue !== null
+export function canStartOfflineStudy(sessionCheckError: unknown, list: StudyList | null): boolean {
+  return isNetworkError(sessionCheckError) && list !== null
 }
 
-// ---------- study queue cache ----------
-
-/** Returns false if the browser refused to store it (offline studying of
- * this deck is then not available). */
-export function cacheStudyQueue(deckId: string | number, queue: StudyQueueResponse): boolean {
+function readJson<T>(key: string): T | null {
   try {
-    localStorage.setItem(`${QUEUE_PREFIX}${deckId}`, JSON.stringify(queue))
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : null
+  } catch {
+    return null
+  }
+}
+
+/** False if the browser refused. */
+function write(key: string, value: unknown): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
     return true
   } catch {
     return false
   }
 }
 
-export function getCachedStudyQueue(deckId: string | number): StudyQueueResponse | null {
+function remove(key: string): void {
   try {
-    const raw = localStorage.getItem(`${QUEUE_PREFIX}${deckId}`)
-    return raw ? (JSON.parse(raw) as StudyQueueResponse) : null
+    localStorage.removeItem(key)
   } catch {
-    return null
+    // storage blocked: there is nothing to remove either
   }
 }
 
-// ---------- offline review queue ----------
-
-const listeners = new Set<() => void>()
-
-/** Notified whenever the queued ratings change (for usePendingReviews). */
-export function subscribePendingReviews(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-function getReviews(): OfflineReview[] {
+function keysWith(prefix: string): string[] {
   try {
-    const raw = localStorage.getItem(REVIEWS_KEY)
-    return raw ? (JSON.parse(raw) as OfflineReview[]) : []
+    return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter(
+      (key) => key.startsWith(prefix),
+    )
   } catch {
     return []
   }
 }
 
-function setReviews(reviews: OfflineReview[]): void {
-  try {
-    localStorage.setItem(REVIEWS_KEY, JSON.stringify(reviews))
-  } catch {
-    throw new OfflineStorageError()
-  } finally {
-    listeners.forEach((listener) => listener())
+// ---------- order of list requests and confirmations ----------
+
+let lastSeq = 0
+
+/** The next number: later events have higher ones, whatever the clock says. */
+export function nextSeq(): number {
+  lastSeq = Math.max(lastSeq, readJson<number>(SEQ_KEY) ?? 0) + 1
+  write(SEQ_KEY, lastSeq)
+  return lastSeq
+}
+
+// ---------- study lists ----------
+
+// Lists the browser refused to store, for as long as the page is open
+const unstoredLists = new Map<string, StudyList>()
+
+export function readStudyList(target: string | number): StudyList | null {
+  return unstoredLists.get(String(target)) ?? readJson<StudyList>(`${LIST_PREFIX}${target}`)
+}
+
+/**
+ * Store a list as the server sent it. `seq` must come from nextSeq() before
+ * the request. Returns false if the browser refused; the list then only works
+ * until the page is closed.
+ */
+export function storeStudyList(target: string | number, cards: FlashcardStudy[], seq: number): boolean {
+  const key = String(target)
+  // An older request that arrives late must not replace a newer list
+  if ((readStudyList(key)?.seq ?? 0) > seq) return !unstoredLists.has(key)
+  const list = { cards, seq }
+  const stored = write(LIST_PREFIX + key, list)
+  if (stored) {
+    unstoredLists.delete(key)
+  } else {
+    remove(LIST_PREFIX + key)
+    unstoredLists.set(key, list)
+  }
+
+  const lists = keysWith(LIST_PREFIX).flatMap((k) => readJson<StudyList>(k) ?? [])
+  lists.push(...unstoredLists.values())
+  removeFromLog(readLog().filter((entry) => isObsolete(entry, lists, Date.now())).map(ratingId))
+  return stored
+}
+
+/** After an update from 0.17.0 or older: its list copies are not used. */
+export function removeOldListCopies(): void {
+  keysWith(OLD_LIST_PREFIX).forEach(remove)
+}
+
+// ---------- rating log ----------
+
+const listeners = new Set<() => void>()
+const notify = () => listeners.forEach((listener) => listener())
+const onStorage = (event: StorageEvent) => {
+  if (event.key === LOG_KEY || event.key === null) notify()
+}
+
+/** Notified whenever the log changes, also from another tab. */
+export function subscribePendingReviews(listener: () => void): () => void {
+  if (listeners.size === 0) window.addEventListener('storage', onStorage)
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) window.removeEventListener('storage', onStorage)
   }
 }
 
+// Changes the browser refused to store, for as long as the page is open
+const unstoredEntries = new Map<string, LoggedRating>()
+const removedEntries = new Set<string>()
+
 /** The id sent for an entry; old entries get a stable id from their data. */
-function reviewIdOf(review: OfflineReview): string {
-  return review.clientReviewId ?? `legacy-${review.cardId}-${review.queuedAt}`
+function ratingId(entry: LoggedRating): string {
+  return entry.clientReviewId ?? `legacy-${entry.cardId}-${entry.queuedAt}`
 }
 
-/** Change or remove exactly one entry, on the current localStorage state,
- * so entries queued while a flush is running are never touched. */
-function updateQueuedReview(id: string, change: OfflineReview | null): void {
-  setReviews(
-    getReviews().flatMap((r) => (reviewIdOf(r) !== id ? [r] : change ? [change] : [])),
-  )
+const storedLog = () => readJson<LoggedRating[]>(LOG_KEY) ?? []
+
+/** All ratings given on this device that a stored list may not know. */
+export function readLog(): LoggedRating[] {
+  const log = storedLog()
+    .filter((entry) => !removedEntries.has(ratingId(entry)))
+    .map((entry) => unstoredEntries.get(ratingId(entry)) ?? entry)
+  const known = new Set(log.map(ratingId))
+  return [...log, ...[...unstoredEntries.values()].filter((entry) => !known.has(ratingId(entry)))]
 }
+
+/** Add or replace one entry. False if the browser refused to store it. */
+function putInLog(entry: LoggedRating): boolean {
+  const id = ratingId(entry)
+  removedEntries.delete(id)
+  const log = storedLog()
+  const isNew = !log.some((e) => ratingId(e) === id)
+  const stored = write(LOG_KEY, isNew ? [...log, entry] : log.map((e) => (ratingId(e) === id ? entry : e)))
+  if (stored) unstoredEntries.delete(id)
+  else unstoredEntries.set(id, entry)
+  notify()
+  return stored
+}
+
+function removeFromLog(ids: string[]): void {
+  if (ids.length === 0) return
+  const stored = write(LOG_KEY, storedLog().filter((entry) => !ids.includes(ratingId(entry))))
+  for (const id of ids) {
+    unstoredEntries.delete(id)
+    if (!stored) removedEntries.add(id)
+  }
+  notify()
+}
+
+/** Change an entry that still waits; one that is gone or confirmed stays so. */
+function updateWaiting(id: string, change: Partial<LoggedRating>): void {
+  const entry = readLog().find((e) => ratingId(e) === id)
+  if (entry && isWaiting(entry)) putInLog({ ...entry, ...change })
+}
+
+const isStuck = (entry: LoggedRating) => isWaiting(entry) && (entry.attempts ?? 0) >= MAX_SYNC_ATTEMPTS
 
 export function getPendingReviewCount(): number {
-  return getReviews().length
+  return readLog().filter(isWaiting).length
 }
 
 /** Ratings that hit the attempt limit and wait for a manual retry or discard. */
 export function getStuckReviewCount(): number {
-  return getReviews().filter((r) => (r.attempts ?? 0) >= MAX_SYNC_ATTEMPTS).length
-}
-
-/** Throws OfflineStorageError if the browser refuses to store it. */
-export function queueOfflineReview(review: OfflineReview): void {
-  setReviews([...getReviews(), review])
+  return readLog().filter(isStuck).length
 }
 
 /** Drop the ratings that hit the attempt limit (after the user confirmed). */
 export function discardStuckReviews(): void {
-  setReviews(getReviews().filter((r) => (r.attempts ?? 0) < MAX_SYNC_ATTEMPTS))
+  removeFromLog(readLog().filter(isStuck).map(ratingId))
 }
 
-function submitQueued(review: OfflineReview, withSession: boolean): Promise<ReviewResponse> {
-  return flashcardsApi.submitReview(
-    review.cardId,
-    review.rating,
-    review.timeTakenMs,
-    withSession ? review.sessionId ?? undefined : undefined,
-    { clientReviewId: reviewIdOf(review), reviewedAt: new Date(review.queuedAt).toISOString() },
-  )
+// ---------- sending ----------
+
+// Ratings being given right now, with what became of them. The server dates
+// them itself; all others are sent with the time they were given.
+const live = new Map<string, ReviewResponse | Error | null>()
+
+async function send(entry: LoggedRating): Promise<ReviewResponse> {
+  const id = ratingId(entry)
+  const reviewedAt = live.has(id) ? undefined : new Date(entry.queuedAt).toISOString()
+  const submit = (sessionId?: number) =>
+    flashcardsApi.submitReview(entry.cardId, entry.rating, entry.timeTakenMs, sessionId, {
+      clientReviewId: id,
+      reviewedAt,
+    })
+  try {
+    return await submit(entry.sessionId ?? undefined)
+  } catch (err) {
+    // the session was completed in the meantime — keep the rating
+    if (err instanceof ApiError && err.status === 400 && entry.sessionId != null) return submit()
+    throw err
+  }
+}
+
+let running: Promise<number> | null = null
+let runningSince = 0
+let lastError: unknown = null
+
+/**
+ * Send the waiting ratings, oldest first. Order matters for scheduling (each
+ * rating builds on the state before), so it stops at the first network or
+ * server error (5xx/429) and keeps that entry and all later ones. A server
+ * error counts as an attempt; at MAX_SYNC_ATTEMPTS the automatic sync stops
+ * until the user retries (force) or discards. Other HTTP errors (404 deleted
+ * card, 409, 422) are permanent: the entry is dropped.
+ */
+async function sendWaiting(force: boolean): Promise<number> {
+  lastError = null
+  let synced = 0
+  for (;;) {
+    const entry = readLog().find(isWaiting)
+    if (!entry || (!force && isStuck(entry))) {
+      running = null // a rating logged from here on needs a new run
+      return synced
+    }
+    const id = ratingId(entry)
+    try {
+      const response = await send(entry)
+      updateWaiting(id, { confirmedSeq: nextSeq(), response })
+      if (live.has(id)) live.set(id, response)
+      synced += 1
+    } catch (err) {
+      lastError = err
+      if (isNetworkError(err)) return synced
+      if (isTransientServerError(err)) {
+        updateWaiting(id, { attempts: (entry.attempts ?? 0) + 1 })
+        return synced
+      }
+      removeFromLog([id])
+      if (live.has(id)) live.set(id, err instanceof Error ? err : new Error(String(err)))
+    }
+  }
 }
 
 /**
- * Replay queued reviews in order. Returns the number of synced reviews.
- *
- * Order matters for scheduling (each rating builds on the previous state),
- * so replay stops at the first network or server error (5xx/429) and keeps
- * that entry and all later ones. A server error counts as an attempt; at
- * MAX_SYNC_ATTEMPTS the automatic sync stops until the user retries (force)
- * or discards. A 400 for a completed session is retried once without the
- * session id. Other HTTP errors (404 deleted card, 409, 422) are permanent:
- * the entry is dropped.
+ * Only one run at a time: overlapping runs (session mount + 'online' event
+ * during connection flapping) would send the same ratings twice. While one is
+ * running, further calls receive the same promise. Returns the number of
+ * ratings the server has stored.
  */
-async function runFlush(force: boolean): Promise<number> {
-  const reviews = getReviews()
-  if (reviews.length === 0) return 0
-  if (!force && (reviews[0].attempts ?? 0) >= MAX_SYNC_ATTEMPTS) return 0
-
-  let synced = 0
-  for (const review of reviews) {
-    const id = reviewIdOf(review)
-    try {
-      try {
-        await submitQueued(review, true)
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 400 && review.sessionId != null) {
-          // the session was completed in the meantime — keep the rating
-          await submitQueued(review, false)
-        } else {
-          throw err
-        }
-      }
-      synced += 1
-      updateQueuedReview(id, null)
-    } catch (err) {
-      if (isNetworkError(err)) return synced
-      if (isTransientServerError(err)) {
-        updateQueuedReview(id, { ...review, attempts: (review.attempts ?? 0) + 1 })
-        return synced
-      }
-      updateQueuedReview(id, null)
-    }
-  }
-  return synced
+export function flushOfflineReviews(options: { force?: boolean } = {}): Promise<number> {
+  if (running) return running
+  runningSince = Date.now()
+  const run = sendWaiting(options.force ?? false).finally(() => {
+    if (running === run) running = null
+  })
+  running = run
+  return run
 }
 
-// Only one flush may run at a time: overlapping flushes (session mount +
-// 'online' event during connection flapping) would send the same reviews
-// twice. While a flush is running, further calls receive the same promise.
-let flushPromise: Promise<number> | null = null
-
-export function flushOfflineReviews(options: { force?: boolean } = {}): Promise<number> {
-  if (flushPromise) return flushPromise
-  flushPromise = runFlush(options.force ?? false)
-    .catch(() => 0) // storage refused an update; the entries stay as they were
-    .finally(() => {
-      flushPromise = null
-    })
-  return flushPromise
+/** Send, but go on after a moment if the server does not answer. */
+async function flushBriefly(): Promise<void> {
+  const run = flushOfflineReviews()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const patience = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, runningSince + SEND_WAIT_MS - Date.now()))
+  })
+  await Promise.race([run, patience])
+  clearTimeout(timer)
 }
 
 export interface RatingInput {
@@ -233,44 +333,37 @@ export interface RatingInput {
 
 export type RatingOutcome =
   | { status: 'saved'; response: ReviewResponse }
-  | { status: 'queued' }
+  /** Kept on this device; `offline` if the server could not be reached */
+  | { status: 'queued'; offline: boolean }
 
 /**
- * Save one rating: live when possible, otherwise into the offline queue.
- * If older ratings are still queued, they are flushed first; if that does
- * not empty the queue, this rating is queued behind them. HTTP errors of the
- * live call are thrown (the caller offers a retry with the same id);
- * OfflineStorageError is thrown if the browser refuses to queue it.
+ * Save one rating: into the log, then to the server behind the ratings that
+ * already wait. Throws if the server refuses it for good, and an
+ * OfflineStorageError if it is neither on the server nor in the storage.
  */
 export async function saveRating(input: RatingInput): Promise<RatingOutcome> {
-  const entry: OfflineReview = {
-    cardId: input.cardId,
-    rating: input.rating,
-    timeTakenMs: input.timeTakenMs,
-    sessionId: input.sessionId,
-    queuedAt: input.ratedAt,
-    clientReviewId: input.clientReviewId,
-  }
-  if (getPendingReviewCount() > 0) {
-    await flushOfflineReviews()
-    if (getPendingReviewCount() > 0) {
-      queueOfflineReview(entry)
-      return { status: 'queued' }
-    }
-  }
+  const id = input.clientReviewId
+  live.set(id, null)
   try {
-    const response = await flashcardsApi.submitReview(
-      input.cardId,
-      input.rating,
-      input.timeTakenMs,
-      input.sessionId ?? undefined,
-      { clientReviewId: input.clientReviewId },
-    )
-    return { status: 'saved', response }
-  } catch (err) {
-    if (!isNetworkError(err)) throw err
-    queueOfflineReview(entry)
-    return { status: 'queued' }
+    const stored = putInLog({
+      cardId: input.cardId,
+      rating: input.rating,
+      timeTakenMs: input.timeTakenMs,
+      sessionId: input.sessionId,
+      queuedAt: input.ratedAt,
+      clientReviewId: id,
+    })
+    await flushBriefly()
+    const result = live.get(id)
+    if (result instanceof Error) throw result
+    if (result) return { status: 'saved', response: result }
+    if (!stored) {
+      removeFromLog([id])
+      throw new OfflineStorageError()
+    }
+    return { status: 'queued', offline: isNetworkError(lastError) }
+  } finally {
+    live.delete(id)
   }
 }
 

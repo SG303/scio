@@ -36,7 +36,7 @@ async function openDeck(page: Page, deck: number) {
 }
 
 /** Ratings that wait on this device since an earlier visit. */
-const leaveWaiting = (page: Page, cards: { cardId: number; attempts?: number; queuedAt?: number }[]) =>
+const leaveWaiting = (page: Page, cards: { cardId: number; rating?: number; attempts?: number; queuedAt?: number }[]) =>
   page.addInitScript(
     ([key, entries]) => {
       if (sessionStorage.getItem('seeded')) return
@@ -225,6 +225,18 @@ test.describe('ratings wait on this device', () => {
     await rate(page, 'Red Planet', 'Good')
     await rate(page, 'brightest rings', 'Easy')
     await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+  })
+
+  test('discarding the last ones opens their cards again', async ({ page }) => {
+    await leaveWaiting(page, [{ cardId: 6, attempts: 5 }, { cardId: 7, rating: 4, attempts: 5 }])
+    const id = await openDeck(page, 2)
+    await expect(notSaved(page)).toBeVisible()
+    await page.getByRole('button', { name: 'Discard…' }).click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+    await rate(page, 'Norway', 'Good')
+    await rate(page, 'Kenya', 'Easy')
+    await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+    expect(await session(page, id)).toMatchObject({ cards_reviewed: 2 })
   })
 
   test('a server that never answers does not block studying', async ({ page }) => {

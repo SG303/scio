@@ -12,32 +12,29 @@ import { PendingReviewsNotice } from '@/components/flashcards/PendingReviewsNoti
 import { NeedsAttentionHint } from '@/components/flashcards/NeedsAttention'
 import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
+import { usePendingReviews } from '@/hooks/usePendingReviews'
 import { flashcardsApi } from '@/services/api'
 import { cn, parseApiDate } from '@/lib/utils'
 import { formatNextReview } from '@/lib/intervals'
 import { incompleteSessionQueryOptions, queryKeys, studyQueueQueryOptions } from '@/lib/constants'
 import { ratingStyles } from '@/lib/studyColors'
 import { parseStudyTarget, studyTargetApi, studyTargetKey, studyTargetPath } from '@/lib/studyTarget'
+import { openCards, waitingRatings, type StudyList } from '@/lib/openCards'
+import { showNext, studyCardKey, type StudyState } from '@/lib/sessionQueue'
 import {
-  advanceStudy,
-  requeueAfterRating,
-  startStudy,
-  studyCardKey,
-  type StudyState,
-  type WaitingCard,
-} from '@/lib/sessionQueue'
-import {
-  cacheStudyQueue,
-  getCachedStudyQueue,
+  canStartOfflineStudy,
   flushOfflineReviews,
   isNetworkError,
-  canStartOfflineStudy,
   newClientReviewId,
+  nextSeq,
   OfflineStorageError,
+  readLog,
+  readStudyList,
   saveRating,
+  storeStudyList,
+  subscribePendingReviews,
   type RatingInput,
 } from '@/lib/offlineQueue'
-import type { ReviewResponse, StudyQueueResponse } from '@/types'
 
 // P2.2: a review that failed to save — offered to the user with a retry
 // button for exactly this card and rating. The retry reuses the rating's
@@ -48,12 +45,10 @@ type SaveError = {
   clientReviewId: string
   ratedAt: number
   timeTakenMs: number
-  // server: an HTTP error; storage: offline and the browser refused to keep it
+  // server: it refused the rating; storage: it is unreachable or busy and the
+  // browser could not keep the rating
   reason: 'server' | 'storage'
 }
-
-// The loaded queue, plus whether the offline copy could be stored
-type LoadedQueue = StudyQueueResponse & { offlineCacheFailed?: boolean }
 
 // P5.2: single source of truth for the rating → stats-key mapping
 export type SessionStats = { again: number; hard: number; good: number; easy: number }
@@ -71,6 +66,9 @@ const nowMs = (): number => Date.now()
 
 /** Never negative: the server rejects that, and a device clock can jump back. */
 const elapsedMs = (since: number): number => Math.max(0, nowMs() - since)
+
+/** The open cards of a list right now, with every rating given so far. */
+const openNow = (list: StudyList) => openCards(list, readLog(), nowMs())
 
 export default function StudySession() {
   const { deckId: deckIdParam } = useParams<{ deckId: string }>()
@@ -113,8 +111,13 @@ export default function StudySession() {
   const sessionStartTime = useRef<number>(0)
   const cardStartTime = useRef<number>(0)
   // P2.2: once exit was requested, no further backend writes from this
-  // component (M4) — handleRate must not fire completeSession after exit
+  // component (M4) — handleRate must not go on after exit
   const exitRequestedRef = useRef(false)
+  // A rating is being saved or the next card slides in
+  const ratingRef = useRef(false)
+  // No card was open and no rating waited: the session is over
+  const finishedRef = useRef(false)
+  usePendingReviews() // render again when a waiting rating is saved or discarded
   // P2.2: pending timeout must not fire after unmount
   const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Scrollable card area (short viewports): each new card starts at the top
@@ -151,13 +154,15 @@ export default function StudySession() {
   const currentKey = study ? studyCardKey(study) : null
   useEffect(() => {
     cardAreaRef.current?.scrollTo({ top: 0 })
+    cardStartTime.current = Date.now()
   }, [currentKey])
 
   // Check for incomplete session.
   // P2.1: isLoading is exposed — a new session must never start while this
   // check is still loading (that race created ghost sessions and conflicting
   // resume prompts).
-  const cachedQueue = targetKey ? getCachedStudyQueue(targetKey) : null
+  const list = targetKey ? readStudyList(targetKey) : null
+  const offlineStart = (error: unknown) => canStartOfflineStudy(error, list)
   const {
     data: incompleteSession,
     isLoading: sessionChecking,
@@ -181,6 +186,7 @@ export default function StudySession() {
   // P2.2 immutability). mutate is referentially stable in TanStack Query v5,
   // so the destructured function is the dependency the decision effect needs.
   const startSessionMutation = useMutation({
+    networkMode: 'always',
     mutationFn: () => studyTargetApi.startSession(target!),
     onSuccess: (session) => {
       setSessionId(session.id)
@@ -194,12 +200,12 @@ export default function StudySession() {
   // setState-in-effect cascade. Everything below stays one-shot via the
   // decisionMade guard, exactly as in the former effect.
 
-  // P6.4: a real network error plus a cached queue is enough to study
-  // offline — no server session id in this mode, queued reviews sync when
+  // P6.4: a real network error plus a stored list is enough to study
+  // offline — no server session id in this mode, waiting ratings sync when
   // connectivity returns. While the check is still loading there is no
   // error yet, so sessionChecking needs no explicit guard here.
   if (
-    canStartOfflineStudy(incompleteSessionError, cachedQueue)
+    offlineStart(incompleteSessionError)
     && !decisionMade
     && !sessionId
     && !pendingSessionId
@@ -233,7 +239,6 @@ export default function StudySession() {
   useEffect(() => {
     if (sessionChecking) return
     if (sessionId || pendingSessionId || decisionMade) return
-    if (canStartOfflineStudy(incompleteSessionError, cachedQueue)) return
     if (!incompleteSession) return
     if (incompleteSession.has_incomplete_session) return
     if (!startAttempted.current) {
@@ -241,48 +246,54 @@ export default function StudySession() {
       startSession()
     }
   }, [
-    cachedQueue,
     decisionMade,
     incompleteSession,
-    incompleteSessionError,
     pendingSessionId,
     sessionChecking,
     sessionId,
     startSession,
   ])
 
-  // Fetch study queue
+  // Fetch the study list; the page then works with the stored one
   const {
-    data: studyQueue,
+    data: loadedList,
     isLoading,
     error,
   } = useQuery({
     ...studyQueueQueryOptions,
     queryKey: queryKeys.studyQueue(targetKey, sessionId),
-    queryFn: async (): Promise<LoadedQueue> => {
-      const queue = await studyTargetApi.studyQueue(target!, sessionId || undefined)
-      // P6.4: mirror the queue for offline studying
-      return { ...queue, offlineCacheFailed: !cacheStudyQueue(targetKey!, queue) }
+    queryFn: async () => {
+      const seq = nextSeq() // before the request, see lib/openCards.ts
+      const { cards } = await studyTargetApi.studyQueue(target!, sessionId || undefined)
+      return { stored: storeStudyList(targetKey!, cards, seq) }
     },
     enabled: !!target && !!sessionId,
   })
 
-  // A failed queue load with a cached copy, or a fresh offline launch with a
-  // failed session check, can both use the cached queue.
-  const effectiveQueue = studyQueue ?? (
-    cachedQueue && (
-      canStartOfflineStudy(incompleteSessionError, cachedQueue)
-      || isNetworkError(error)
-    )
-      ? cachedQueue
-      : null
-  )
+  // Just loaded, or the server is unreachable and an earlier one is stored
+  const listReady =
+    list !== null
+    && (loadedList !== undefined || offlineStart(incompleteSessionError) || isNetworkError(error))
 
-  // The session loop starts once, from the first queue that is available;
-  // later refetches never reshuffle a running session
-  if (effectiveQueue && study === null) {
-    setStudy(startStudy(effectiveQueue.cards))
+  if (listReady && study === null) {
+    setStudy(showNext(null, openNow(list)))
   }
+
+  // A rating was saved, discarded or given in another tab: the number of open
+  // cards changes, and a card can be open again when none was left
+  useEffect(() => {
+    if (!targetKey) return
+    return subscribePendingReviews(() => {
+      const current = readStudyList(targetKey)
+      if (!current || ratingRef.current || finishedRef.current) return
+      const open = openNow(current)
+      setStudy((state) => {
+        if (!state) return state
+        if (state.current) return { ...state, remaining: Math.max(1, open.count) }
+        return open.next ? showNext(state, open) : state
+      })
+    })
+  }, [targetKey])
 
   // Fetch deck info for title
   const { data: deck } = useQuery({
@@ -305,8 +316,8 @@ export default function StudySession() {
 
   // Submit review mutation
   const reviewMutation = useMutation({
-    // Live if possible, else (or while older ratings are still queued)
-    // through the offline queue — see saveRating
+    // Also without a connection: the rating then waits on this device
+    networkMode: 'always',
     mutationFn: (input: RatingInput) => saveRating(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
@@ -315,8 +326,9 @@ export default function StudySession() {
     },
   })
 
-  // Complete session mutation
+  // Complete session mutation; only endSession below uses it
   const completeSessionMutation = useMutation({
+    networkMode: 'always',
     mutationFn: ({ sessionId, totalTimeMs }: { sessionId: number; totalTimeMs: number }) =>
       flashcardsApi.completeSession(sessionId, totalTimeMs),
     onSuccess: () => {
@@ -332,6 +344,13 @@ export default function StudySession() {
       queryClient.invalidateQueries({ queryKey: queryKeys.streak })
     },
   })
+
+  // The one place that ends a session. It stays open while ratings wait for
+  // it, so they still count in it; it can be resumed that day.
+  const endSession = async (id: number, totalTimeMs: number, ofList: StudyList | null) => {
+    if (waitingRatings(id, ofList, readLog()) > 0) return
+    await completeSessionMutation.mutateAsync({ sessionId: id, totalTimeMs })
+  }
 
   // Handle resume
   const handleResume = () => {
@@ -361,10 +380,7 @@ export default function StudySession() {
     setShowResumePrompt(false)
     if (pendingSessionId) {
       try {
-        await completeSessionMutation.mutateAsync({
-          sessionId: pendingSessionId,
-          totalTimeMs: 0,
-        })
+        await endSession(pendingSessionId, 0, null)
       } catch {
         // Still start fresh — completing the old session is best-effort here
         console.error('Failed to complete old session before starting fresh')
@@ -392,8 +408,8 @@ export default function StudySession() {
 
     // Start transition animation
     setIsTransitioning(true)
+    ratingRef.current = true
 
-    let response: ReviewResponse | null = null
     try {
       const outcome = await reviewMutation.mutateAsync({
         cardId: card.id,
@@ -404,20 +420,21 @@ export default function StudySession() {
         ratedAt,
       })
       if (outcome.status === 'saved') {
-        response = outcome.response
+        const { response } = outcome
         // P2.3: show the real interval for this card after rating
         setNextReviewHint(
           formatNextReview(response.new_state, response.next_review_at, response.interval_days, nowMs()),
         )
         setIsOffline(false)
       } else {
-        // P6.4: kept on this device and replayed in order later
-        setIsOffline(true)
+        // P6.4: it waits on this device and is sent in order later
+        setIsOffline(outcome.offline)
         setNextReviewHint(null)
       }
     } catch (err) {
       // Not saved — unfreeze the card and offer a retry for exactly this
       // card; the rating is only counted once it was actually saved
+      ratingRef.current = false
       setIsTransitioning(false)
       setSaveError({
         cardId: card.id,
@@ -431,24 +448,6 @@ export default function StudySession() {
     }
 
     setSaveError(null)
-    await advanceAfterRating(study, rating, requeueAfterRating(card, rating, response, nowMs()))
-  }
-
-  // P2.2: retry the failed review — resends the same card and rating
-  const handleRetrySave = () => {
-    if (!saveError) return
-    handleRate(saveError.rating)
-  }
-
-  // Post-rating flow: stats, animation, next card or session completion.
-  // `state` is the loop as it was when the rating was given (no other
-  // change can happen while the card is transitioning).
-  const advanceAfterRating = async (
-    state: StudyState,
-    rating: 1 | 2 | 3 | 4,
-    requeued: WaitingCard | null,
-  ) => {
-    // Update local stats
     setSessionStats((prev) => ({
       ...prev,
       [ratingStatsKey(rating)]: prev[ratingStatsKey(rating)] + 1,
@@ -459,100 +458,95 @@ export default function StudySession() {
     await new Promise<void>((resolve) => {
       transitionTimeoutRef.current = setTimeout(resolve, 500)
     })
+    ratingRef.current = false
 
-    // M4: the user exited while the animation was running — handleExit
-    // already completed the session, stop here
+    // M4: the user exited while the animation was running
     if (exitRequestedRef.current) return
 
-    const next = advanceStudy(state, requeued, nowMs())
+    setStudy(showNext({ ...study, reviewsDone: study.reviewsDone + 1 }, openNow(readStudyList(targetKey!)!)))
+    // The explanation shows the answer: never open on the next card,
+    // even when it is the same card again
+    setPanelOpen(false)
+    // Reset transition state after a brief delay for enter animation
+    transitionTimeoutRef.current = setTimeout(() => setIsTransitioning(false), 50)
+  }
 
-    if (!next) {
-      // Session complete: every card left is scheduled for a later day
-      const totalTimeMs = elapsedMs(sessionStartTime.current)
-
-      if (sessionId) {
-        try {
-          await completeSessionMutation.mutateAsync({
-            sessionId,
-            totalTimeMs,
-          })
-        } catch {
-          // Ratings are saved per card; the session stays resumable via
-          // the incomplete-session handling from P2.1 — navigate anyway
-          console.error('Failed to complete session after last rating')
-        }
-      }
-
-      // P4.4: navigate with the session ID so the completion screen survives
-      // a refresh (it loads its data from the backend instead of state).
-      // Offline there is no session id — the completion screen then renders
-      // the summary from the navigation state passed below.
-      navigate(
-        sessionId != null
-          ? `/flashcards/session-complete?session=${sessionId}`
-          : '/flashcards/session-complete',
-        {
-          state: {
-            deckId: deckId ? parseInt(deckId) : undefined,
-            deckTitle: sessionTitle,
-            studyPath: target ? studyTargetPath(target) : undefined,
-            cardsReviewed: state.reviewsDone + 1,
-            stats: {
-              ...sessionStats,
-              [ratingStatsKey(rating)]: sessionStats[ratingStatsKey(rating)] + 1,
-            },
-            totalTimeMs,
-          },
-        },
-      )
-    } else {
-      setStudy(next)
-      // The explanation shows the answer: never open on the next card,
-      // even when it is the same card again
-      setPanelOpen(false)
-      cardStartTime.current = Date.now()
-      // Reset transition state after a brief delay for enter animation
-      transitionTimeoutRef.current = setTimeout(() => setIsTransitioning(false), 50)
-    }
+  // P2.2: retry the failed review — resends the same card and rating
+  const handleRetrySave = () => {
+    if (!saveError) return
+    handleRate(saveError.rating)
   }
 
   // Handle exit — P2.1: always close the session, even if no card was rated
   // (a session with 0 ratings must not survive as an incomplete ghost).
-  // P2.2: a failed completeSession is surfaced instead of silently doing
-  // nothing (M4).
+  // P2.2: if the server refuses, that is surfaced instead of silently doing
+  // nothing (M4). Without a connection, or while ratings wait, just leave.
   const handleExit = async () => {
     if (exitRequestedRef.current) return
     exitRequestedRef.current = true
     if (sessionId) {
-      const totalTimeMs = elapsedMs(sessionStartTime.current)
       try {
-        await completeSessionMutation.mutateAsync({
-          sessionId,
-          totalTimeMs,
-        })
-      } catch {
-        // Ratings are already saved per card — let the user decide whether
-        // to retry closing the session or leave anyway
-        exitRequestedRef.current = false
-        setExitFailed(true)
-        return
+        await endSession(sessionId, elapsedMs(sessionStartTime.current), list)
+      } catch (err) {
+        if (!isNetworkError(err)) {
+          // Ratings are already saved per card — let the user decide whether
+          // to retry closing the session or leave anyway
+          exitRequestedRef.current = false
+          setExitFailed(true)
+          return
+        }
       }
     }
     navigate(backPath)
   }
 
-  // Nothing to study (e.g. a resumed session whose cards are all done):
-  // close the session right away, so it is not offered for resuming again
-  const emptySessionClosed = useRef(false)
-  const { mutate: completeSession } = completeSessionMutation
-  const nothingToStudy = study !== null && study.current === null
-  useEffect(() => {
-    if (!sessionId || !nothingToStudy || emptySessionClosed.current) return
-    emptySessionClosed.current = true
-    completeSession({ sessionId, totalTimeMs: elapsedMs(sessionStartTime.current) })
-  }, [completeSession, nothingToStudy, sessionId])
+  // No card is open. While ratings wait, the session waits with them: they
+  // can still be sent, or discarded, which opens their cards again.
+  const outOfCards = study !== null && study.current === null
+  const waiting = outOfCards ? waitingRatings(sessionId, list, readLog()) : 0
+  const finishing = outOfCards && waiting === 0 && study.reviewsDone > 0
 
-  // P6.4: replay offline-queued reviews when the connection is back
+  const finish = async (reviewsDone: number) => {
+    const totalTimeMs = elapsedMs(sessionStartTime.current)
+    if (sessionId) {
+      try {
+        await endSession(sessionId, totalTimeMs, list)
+      } catch {
+        // Ratings are saved per card; the session stays resumable via
+        // the incomplete-session handling from P2.1 — go on anyway
+        console.error('Failed to complete session after last rating')
+      }
+    }
+    // Nothing was open from the start: "All caught up" stays
+    if (reviewsDone === 0) return
+
+    // P4.4: navigate with the session ID so the completion screen survives
+    // a refresh (it loads its data from the backend instead of state).
+    // After an offline start there is no session id — the completion screen
+    // then renders the summary from the navigation state passed below.
+    navigate(
+      sessionId != null
+        ? `/flashcards/session-complete?session=${sessionId}`
+        : '/flashcards/session-complete',
+      {
+        state: {
+          deckId: deckId ? parseInt(deckId) : undefined,
+          deckTitle: sessionTitle,
+          studyPath: target ? studyTargetPath(target) : undefined,
+          cardsReviewed: reviewsDone,
+          stats: sessionStats,
+          totalTimeMs,
+        },
+      },
+    )
+  }
+  useEffect(() => {
+    if (!outOfCards || waiting > 0 || finishedRef.current) return
+    finishedRef.current = true
+    void finish(study.reviewsDone)
+  })
+
+  // P6.4: send the waiting ratings when the connection is back
   useEffect(() => {
     const flush = async () => {
       const synced = await flushOfflineReviews()
@@ -637,7 +631,7 @@ export default function StudySession() {
 
   if (
     sessionChecking
-    || (!sessionId && !canStartOfflineStudy(incompleteSessionError, cachedQueue) && !startFailed && !incompleteSessionError)
+    || (!sessionId && !offlineStart(incompleteSessionError) && !startFailed && !incompleteSessionError)
     || isLoading
   ) {
     return (
@@ -648,10 +642,10 @@ export default function StudySession() {
   }
 
   if (
-    (error && !effectiveQueue)
-    || (incompleteSessionError && !canStartOfflineStudy(incompleteSessionError, cachedQueue))
+    (error && !listReady)
+    || (incompleteSessionError && !offlineStart(incompleteSessionError))
     || startFailed
-    || !effectiveQueue
+    || !listReady
   ) {
     return (
       <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4 text-center">
@@ -671,10 +665,29 @@ export default function StudySession() {
   }
 
   // Set during this render pass (startStudy above); React re-renders at once
-  if (!study) {
+  // finishing: the last rating is saved, the summary comes next
+  if (!study || finishing) {
     return (
       <div className="fixed inset-0 bg-background z-50 flex items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (!study.current && waiting > 0) {
+    return (
+      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
+        <EmptyState
+          icon={CloudOff}
+          title="Ratings still to be saved"
+          description="You rated every card here, but some ratings have not reached the server yet. They stay on this device until they are sent."
+          className="border-0 pb-6"
+        />
+        <PendingReviewsNotice className="w-full max-w-lg" />
+        <Button variant="outline" className="mt-6" onClick={() => navigate(backPath)}>
+          <ArrowLeft className="h-4 w-4 mr-2" />
+          {backLabel}
+        </Button>
       </div>
     )
   }
@@ -724,7 +737,7 @@ export default function StudySession() {
     }
   }
   // Reviews, not cards: a learning card can come back several times
-  const remaining = study.queue.length + study.waiting.length + 1
+  const { remaining } = study
   const progress = (study.reviewsDone / (study.reviewsDone + remaining)) * 100
 
   return (
@@ -787,7 +800,7 @@ export default function StudySession() {
 
       {/* Ratings kept on this device; while offline the header says so */}
       {!isOffline && <PendingReviewsNotice className="mx-4 mt-4" />}
-      {studyQueue?.offlineCacheFailed && (
+      {loadedList?.stored === false && (
         <p className="px-4 pt-2 text-center text-xs text-muted-foreground">
           This browser could not store the cards, so this session cannot continue offline.
         </p>

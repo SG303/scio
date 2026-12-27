@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  advanceStudy,
   pickNextCard,
   requeueAfterRating,
-  startStudy,
+  showNext,
   studyCardKey,
   type WaitingCard,
 } from './sessionQueue'
@@ -116,47 +115,24 @@ describe('requeueAfterRating', () => {
   })
 })
 
-describe('advanceStudy', () => {
-  const learning = card(5, {
-    interval_previews: {
-      1: { state: 'learning', interval_days: 0, next_review_at: '', interval_minutes: 1 },
-    },
-  })
+describe('showNext', () => {
+  const open = (id: number, count: number) => ({ next: { card: card(id), early: false }, count })
 
   it('shows the same card twice in a row under a new key (it starts hidden)', () => {
-    const start = startStudy([learning])
-    const again = requeueAfterRating(learning, 1, null, NOW)
-    const next = advanceStudy(start, again, NOW)!
-    expect(next.current?.card.id).toBe(5)
-    expect(next.current?.early).toBe(true)
+    const start = showNext(null, open(5, 2))
+    const next = showNext({ ...start, reviewsDone: 1 }, open(5, 1))
     expect(studyCardKey(start)).toBe('5-1')
     expect(studyCardKey(next)).toBe('5-2')
-    expect(next.reviewsDone).toBe(1)
+    expect(next).toMatchObject({ reviewsDone: 1, remaining: 1 })
   })
 
-  it('ends when the last card leaves for a later day', () => {
-    expect(advanceStudy(startStudy([card(1)]), null, NOW)).toBeNull()
-  })
-
-  it('brings a learning card back once it is due, between queue cards', () => {
-    let state = startStudy([card(1), card(2), card(3)])
-    const back = requeueAfterRating(card(1), 1, {
-      card_id: 1,
-      rating: 1,
-      new_state: 'learning',
-      next_review_at: '2026-12-01T12:01:00Z',
-      interval_days: 0,
-    }, NOW)
-    state = advanceStudy(state, back, NOW)! // card 1 waits a minute
-    expect(state.current?.card.id).toBe(2)
-    state = advanceStudy(state, null, NOW + 2 * 60_000)! // now due
-    expect(state.current?.card.id).toBe(1)
-    expect(state.current?.early).toBe(false)
-    state = advanceStudy(state, null, NOW + 3 * 60_000)!
-    expect(state.current?.card.id).toBe(3)
-  })
-
-  it('starts empty when nothing is due', () => {
-    expect(startStudy([]).current).toBeNull()
+  it('has no card when none is open', () => {
+    const none = { next: null, count: 0 }
+    expect(showNext(null, none).current).toBeNull()
+    expect(showNext({ ...showNext(null, open(5, 1)), reviewsDone: 1 }, none)).toMatchObject({
+      current: null,
+      reviewsDone: 1,
+      remaining: 0,
+    })
   })
 })

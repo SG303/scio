@@ -66,30 +66,56 @@ AGENTS.md.
   Queue previews carry `interval_minutes` because the queue is loaded once
   and `next_review_at` would look shorter for cards shown later. A card
   counts as mastered at an interval of 21+ days, regardless of EF.
-- **Offline study (P6.4): localStorage queue.** A deck's study queue is
-  mirrored to `localStorage` on load (if the browser refuses, the session
-  says it cannot continue offline). Ratings that cannot reach the server go
-  into a queue (`lib/offlineQueue.ts`) and are replayed **in order** (on
-  mount, on the `online` event and app-wide in `App.tsx`). Every rating
-  carries a random `client_review_id` (`lib/randomId.ts`, via
-  `crypto.getRandomValues`; never `crypto.randomUUID()`, which only exists
-  on HTTPS/localhost) and, when replayed, its `reviewed_at`. While the queue
-  is not empty, a new rating first triggers a flush and is queued behind the
-  old entries if that does not empty it (`saveRating`): a live rating must
-  never overtake a queued one. The old "drop the queued entries of a card
-  after a live rating" rule lost lapses (offline Again, then live Good) and
-  is gone; entries are only removed by their id. Replay errors: network
-  errors stop the flush; 5xx/429 stop it too and count an attempt, after 5
-  attempts the automatic sync waits and `PendingReviewsNotice` (study page,
-  dashboard) offers "Try again" or, after a confirmation, "Discard"; a 400
-  for a completed session is resent without the session; other 4xx (404
-  deleted card, 409, 422) are permanent and dropped. If the browser refuses
-  to queue a rating, the save-error banner says so. A replayed card that
-  comes back in the same session has no previews (buttons show "—"). The
-  localStorage queue only applies when the device is **online** but the
-  server is unreachable (e.g. Tailscale down); when the device itself is
-  offline, TanStack Query pauses the rating request and resumes it once the
-  connection is back.
+- **Offline study (P6.4): one rating log, one function.** Two things are kept
+  in `localStorage`, both exactly as they are:
+  - the study list of each deck or mix as the server sent it
+    (`scio:study:list:<key>`). If the browser refuses, the list lives until
+    the page is closed and the session says it cannot continue offline;
+  - the log of ratings given on this device (`scio:offline:reviews`). Every
+    rating is written **before** it is sent and marked as confirmed, with the
+    server's answer, once the server has it.
+
+  Which cards are open is decided only by `openCards(list, log, now)`
+  (`lib/openCards.ts`), asked again after every rating, sync or discard. No
+  filtered copy is stored and no other place may filter cards: earlier
+  versions did, and rated cards came back. To know whether a list was made
+  with or without a rating, list requests and confirmations share a counter
+  (`nextSeq`): a rating confirmed before the list was *requested* is part of
+  it, any other one is replayed on top. Learning steps after a replayed
+  rating come from `requeueAfterRating` (the server's answer or, offline, the
+  card's preview); SM-2 is not repeated in the browser. A confirmed entry is
+  deleted when it is a day old and every stored list with its card was
+  requested later.
+
+  There is one way to the server (`flushOfflineReviews`): oldest first, one
+  at a time (on mount, on the `online` event, app-wide in `App.tsx` and with
+  every rating), so a rating never overtakes an older one. Studying waits at
+  most 3 s for it. Every rating carries a random `client_review_id`
+  (`lib/randomId.ts`, via `crypto.getRandomValues`; never
+  `crypto.randomUUID()`, which only exists on HTTPS/localhost) and, unless it
+  is sent right away, its `reviewed_at`. Errors: network errors stop the run;
+  5xx/429 stop it too and count an attempt, after 5 attempts the automatic
+  sync waits and `PendingReviewsNotice` (study page, dashboard) offers "Try
+  again" or, after a confirmation, "Discard". In both cases the rating waits
+  and studying goes on. A 400 for a completed session is resent without the
+  session; other 4xx (404 deleted card, 409, 422) are permanent and dropped,
+  with the "Save failed" banner if the card is on screen. The banner also
+  appears if a rating is neither on the server nor stored. A card that comes
+  back after a rating without an answer has no previews (buttons show "—").
+
+  Only `endSession` on the study page completes a session, and never while a
+  rating of the session or of a card in its list waits: the page then shows
+  "Ratings still to be saved", and Exit just leaves (the session can be
+  resumed that day). A session started without the server has no id, so its
+  ratings count for the schedule and the streak but not for a session.
+  Study requests use `networkMode: 'always'`: TanStack Query would otherwise
+  pause them in flight mode, with the rating only in memory.
+
+  Other tabs share the storage: every change starts from what is stored at
+  that moment. Copies of lists from 0.17.0 and older
+  (`scio:offline:queue:*`) are removed unread, because they may offer cards
+  that were rated; ratings that waited then have the same key and format and
+  are sent.
 - **Idempotent ratings:** `flashcard_reviews.client_review_id` (unique index
   `ix_flashcard_reviews_client_review_id`, migration
   `add_review_idempotency.py`; NULL for old rows). `submit_review` checks
@@ -147,7 +173,7 @@ AGENTS.md.
   single-deck sessions, mixed sessions and offline replays share one limit
   per deck. The per-session counter `new_cards_reviewed_today` is still
   written but no longer read. Resume matches only a session with exactly the
-  same deck set. The offline queue cache key is `mixed:<sorted ids>`.
+  same deck set. The stored study list has the key `mixed:<sorted ids>`.
 - **PWA (P6.4):** manifest and service worker via `vite-plugin-pwa`
   (autoUpdate). `/api/**` is never in the service worker cache
   (`navigateFallbackDenylist`): the API needs the server, offline API calls
