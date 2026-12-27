@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ReviewResponse } from '@/types'
+import type { FlashcardStudy, ReviewResponse, StudyQueueResponse } from '@/types'
 
 const submitReview = vi.fn()
 vi.mock('@/services/api', async () => {
@@ -11,13 +11,17 @@ const { ApiError } = await import('@/services/api')
 const {
   MAX_SYNC_ATTEMPTS,
   OfflineStorageError,
+  cacheStudyQueue,
   canStartOfflineStudy,
   discardStuckReviews,
   flushOfflineReviews,
+  getCachedStudyQueue,
   getPendingReviewCount,
   getStuckReviewCount,
   queueOfflineReview,
   saveRating,
+  updateCachedStudyQueues,
+  withoutPendingCards,
 } = await import('./offlineQueue')
 
 class MemoryStorage {
@@ -29,6 +33,12 @@ class MemoryStorage {
   setItem(key: string, value: string) {
     if (this.failWrites) throw new DOMException('full', 'QuotaExceededError')
     this.data.set(key, value)
+  }
+  get length() {
+    return this.data.size
+  }
+  key(index: number) {
+    return [...this.data.keys()][index] ?? null
   }
   removeItem(key: string) {
     this.data.delete(key)
@@ -68,6 +78,55 @@ const queued = (over = {}) => ({
   queuedAt: Date.parse('2026-12-01T11:50:00Z'),
   clientReviewId: 'offline-again01',
   ...over,
+})
+
+const card = (id: number, over: Partial<FlashcardStudy> = {}): FlashcardStudy => ({
+  id,
+  front: `Q${id}`,
+  back: `A${id}`,
+  state: 'review',
+  ...over,
+})
+const queueOf = (...cards: FlashcardStudy[]): StudyQueueResponse => ({
+  deck_id: 1,
+  total_cards: cards.length,
+  cards,
+})
+const cachedIds = (key: string | number) => getCachedStudyQueue(key)?.cards.map((c) => c.id)
+
+describe('cached study queues', () => {
+  it('drops a rated card from every cached queue, its deck and mixed ones', () => {
+    cacheStudyQueue(1, queueOf(card(7), card(8)))
+    cacheStudyQueue('mixed:1,2', queueOf(card(9), card(7)))
+    cacheStudyQueue(3, queueOf(card(5)))
+
+    updateCachedStudyQueues(7, null)
+
+    expect(cachedIds(1)).toEqual([8])
+    expect(getCachedStudyQueue(1)?.total_cards).toBe(1)
+    expect(cachedIds('mixed:1,2')).toEqual([9])
+    expect(cachedIds(3)).toEqual([5])
+  })
+
+  it('moves a card that is still being learned to the end, in its new state', () => {
+    cacheStudyQueue(1, queueOf(card(7, { state: 'new' }), card(8)))
+    cacheStudyQueue('mixed:1,2', queueOf(card(7, { state: 'new', deck_title: 'Planets' }), card(9)))
+
+    updateCachedStudyQueues(7, card(7, { state: 'learning', deck_title: 'Planets' }))
+
+    expect(cachedIds(1)).toEqual([8, 7])
+    expect(getCachedStudyQueue(1)?.cards[1]).toMatchObject({ state: 'learning' })
+    expect(getCachedStudyQueue(1)?.cards[1].deck_title).toBeUndefined()
+    expect(getCachedStudyQueue('mixed:1,2')?.cards[1].deck_title).toBe('Planets')
+  })
+
+  it('leaves out cards whose rating still waits on this device', () => {
+    queueOfflineReview(queued({ cardId: 7 }))
+    expect(withoutPendingCards(queueOf(card(7), card(8)))).toMatchObject({
+      total_cards: 1,
+      cards: [{ id: 8 }],
+    })
+  })
 })
 
 describe('saveRating', () => {

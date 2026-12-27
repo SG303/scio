@@ -1,12 +1,12 @@
 import { flashcardsApi, ApiError } from '@/services/api'
 import { randomId } from '@/lib/randomId'
-import type { ReviewResponse, StudyQueueResponse } from '@/types'
+import type { FlashcardStudy, ReviewResponse, StudyQueueResponse } from '@/types'
 
 /**
  * P6.4: offline studying support (single-user, localStorage-backed).
  *
- * - The study queue of each deck is cached on load, so an offline session
- *   can still show the cards that were due.
+ * - The study queue of each deck is cached on load and updated with every
+ *   rating, so an offline session shows the cards that are still due.
  * - Ratings that cannot reach the server land in a queue and are replayed
  *   in order. Every rating carries a client_review_id, so a replay that
  *   already reached the server is not stored twice, and its reviewed_at, so
@@ -90,6 +90,31 @@ export function getCachedStudyQueue(deckId: string | number): StudyQueueResponse
   }
 }
 
+/**
+ * After a rating: the card leaves every cached queue it is in (its deck and
+ * mixed sessions), so a reload without a connection does not offer it again.
+ * `again` is the card as it comes back in the session (still in a learning
+ * step); it moves to the end.
+ */
+export function updateCachedStudyQueues(cardId: number, again: FlashcardStudy | null): void {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+    for (const key of keys) {
+      if (!key?.startsWith(QUEUE_PREFIX)) continue
+      const target = key.slice(QUEUE_PREFIX.length)
+      const cached = getCachedStudyQueue(target)
+      const old = cached?.cards.find((card) => card.id === cardId)
+      if (!cached || !old) continue
+      const rest = cached.cards.filter((card) => card.id !== cardId)
+      // The deck name is only part of mixed queues
+      const cards = again ? [...rest, { ...again, deck_title: old.deck_title }] : rest
+      cacheStudyQueue(target, { ...cached, cards, total_cards: cards.length })
+    }
+  } catch {
+    // storage blocked: there is no cached queue either
+  }
+}
+
 // ---------- offline review queue ----------
 
 const listeners = new Set<() => void>()
@@ -130,6 +155,16 @@ function updateQueuedReview(id: string, change: OfflineReview | null): void {
   setReviews(
     getReviews().flatMap((r) => (reviewIdOf(r) !== id ? [r] : change ? [change] : [])),
   )
+}
+
+/**
+ * The server's queue without cards whose rating still waits on this device:
+ * the server does not know it yet and would have them rated a second time.
+ */
+export function withoutPendingCards(queue: StudyQueueResponse): StudyQueueResponse {
+  const pending = new Set(getReviews().map((r) => r.cardId))
+  const cards = queue.cards.filter((card) => !pending.has(card.id))
+  return { ...queue, cards, total_cards: cards.length }
 }
 
 export function getPendingReviewCount(): number {
