@@ -6,6 +6,11 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Practice tests: an answer you click right after opening a new test is saved
+  at once. Before, a message could say that it was not saved.
+
 ## [v0.17.0] - 2026-12-27
 
 ### Fixed

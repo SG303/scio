@@ -1,4 +1,4 @@
-import { choose, expect, row, rowAction, test } from './fixtures'
+import { choose, expect, row, rowAction, test, toast } from './fixtures'
 
 test('take a test, review the result and turn mistakes into cards', async ({ page }) => {
   await page.goto('/tests')
@@ -44,6 +44,54 @@ test('take a test, review the result and turn mistakes into cards', async ({ pag
   await expect(dialog).toBeHidden()
   await page.goto('/flashcards/1')
   await expect(row(page, 'Which planet is the largest?')).toBeVisible()
+})
+
+test('an answer clicked before the test has started is saved', async ({ page }) => {
+  let start = () => {}
+  const held = new Promise<void>((resolve) => (start = resolve))
+  await page.route('**/api/tests/3/start', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.goto('/test/3')
+  await page.getByRole('radio', { name: 'Mercury' }).click()
+  await expect(page.getByText('1 of 3 answered')).toBeVisible()
+  start()
+  await expect(page.getByLabel('Saved')).toBeVisible()
+  await expect(toast(page)).toHaveCount(0)
+})
+
+test.describe('when starting fails', () => {
+  test.use({ allowedErrors: [/status of (500|400)|Failed to start test/] })
+
+  test('it is tried again and the answer is saved', async ({ page }) => {
+    let fail = () => {}
+    const held = new Promise<void>((resolve) => (fail = resolve))
+    let attempts = 0
+    await page.route('**/api/tests/3/start', async (route) => {
+      attempts += 1
+      if (attempts > 1) return route.continue()
+      await held
+      await route.fulfill({ status: 500, json: { detail: 'Busy' } })
+    })
+    await page.goto('/test/3')
+    await page.getByRole('radio', { name: 'Mercury' }).click()
+    await expect(page.getByText('1 of 3 answered')).toBeVisible()
+    fail()
+    await expect(page.getByLabel('Saved')).toBeVisible()
+    await expect(toast(page)).toHaveCount(0)
+  })
+
+  test('for good, a message says so', async ({ page }) => {
+    await page.route('**/api/tests/3/start', (route) =>
+      route.fulfill({ status: 500, json: { detail: 'Busy' } })
+    )
+    await page.goto('/test/3')
+    await page.getByRole('radio', { name: 'Mercury' }).click()
+    await expect(toast(page).filter({ hasText: 'Could not start the test.' })).toBeVisible()
+    await expect(toast(page).filter({ hasText: 'Could not save your answer.' })).toBeVisible()
+    await expect(page.getByRole('radio', { name: 'Mercury' })).toBeChecked()
+  })
 })
 
 test.describe('without AI', () => {
