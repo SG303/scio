@@ -6,6 +6,29 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.16.0] - 2026-12-27
+
+### Security
+
+- Updated `pypdf` (reads uploaded PDFs) from 7.1.1 to 7.3.1. A crafted PDF
+  could make the old version use excessive memory
+  ([GHSA-vxwm-8m4v-3m2w](https://github.com/advisories/GHSA-vxwm-8m4v-3m2w),
+  high).
+- Updated `DOMPurify` (HTML sanitizer used by the notes editor) from 3.4.17
+  to 3.5.1
+  ([GHSA-hrxw-jjj6-2g2j](https://github.com/advisories/GHSA-hrxw-jjj6-2g2j),
+  [GHSA-qm7q-q8h9-jg8q](https://github.com/advisories/GHSA-qm7q-q8h9-jg8q)).
+  Both only apply with the `SAFE_FOR_TEMPLATES` option.
+- Updated two tools that are only used to build the app: `minimatch`
+  ([GHSA-cf2h-pxjq-68xw](https://github.com/advisories/GHSA-cf2h-pxjq-68xw),
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4),
+  [GHSA-hqmv-qgp3-jx75](https://github.com/advisories/GHSA-hqmv-qgp3-jx75))
+  and `terser`
+  ([GHSA-6jpm-p5cq-9q44](https://github.com/advisories/GHSA-6jpm-p5cq-9q44)).
+- Updated `postcss-selector-parser` (processes the app's styles during the
+  build) from 6.1.5 to 6.1.6
+  ([GHSA-67xj-gfww-g738](https://github.com/advisories/GHSA-67xj-gfww-g738)).
+
 ### Changed
 
 - Docker images are now tagged `X.Y.Z` and `X.Y`, without a leading `v`. New
