@@ -21,7 +21,7 @@ const {
   queueOfflineReview,
   saveRating,
   updateCachedStudyQueues,
-  studyableQueue,
+  withoutPendingCards,
 } = await import('./offlineQueue')
 
 class MemoryStorage {
@@ -122,51 +122,14 @@ describe('cached study queues', () => {
 
   it('leaves out cards whose rating still waits on this device', () => {
     queueOfflineReview(queued({ cardId: 7 }))
-    expect(studyableQueue(queueOf(card(7), card(8)), null)).toMatchObject({
+    expect(withoutPendingCards(queueOf(card(7), card(8)))).toMatchObject({
       total_cards: 1,
       cards: [{ id: 8 }],
-      withheld: [7],
     })
-  })
-
-  it('keeps a card that is in a learning step after exactly the waiting rating', () => {
-    queueOfflineReview(queued({ cardId: 7, clientReviewId: 'again-0001' }))
-    const server = queueOf(card(7, { state: 'new' }), card(8))
-    const learning = card(7, { state: 'learning', rated_by: 'again-0001' })
-    const ids = (queue: StudyQueueResponse) => queue.cards.map((c) => `${c.id} ${c.state}`)
-
-    const kept = studyableQueue(server, queueOf(learning))
-    expect(ids(kept)).toEqual(['8 review', '7 learning'])
-    expect(kept.withheld).toEqual([])
-
-    // A later rating is waiting too: the copy no longer tells its state
-    queueOfflineReview(queued({ cardId: 7, clientReviewId: 'good-00002' }))
-    expect(studyableQueue(server, queueOf(learning)).withheld).toEqual([7])
   })
 })
 
 describe('saveRating', () => {
-  it('does not wait forever for a server that never answers', async () => {
-    vi.useFakeTimers()
-    let answer = (_: ReviewResponse) => {}
-    try {
-      queueOfflineReview(queued())
-      submitReview.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
-      const outcome = saveRating(rating())
-      await vi.advanceTimersByTimeAsync(3000)
-      expect(await outcome).toEqual({ status: 'queued' })
-      expect(submitReview).toHaveBeenCalledTimes(1)
-      expect(JSON.parse(storage.getItem('scio:offline:reviews')!)).toMatchObject([
-        { clientReviewId: 'offline-again01' },
-        { clientReviewId: 'live-good-0001' },
-      ])
-    } finally {
-      vi.useRealTimers()
-      answer(ok(7, 1)) // ends the running flush, there is only one for all tests
-      await flushOfflineReviews()
-    }
-  })
-
   it('replays a queued offline Again before a live Good of the same card', async () => {
     queueOfflineReview(queued())
     submitReview.mockImplementation((cardId, r) => Promise.resolve(ok(cardId, r)))

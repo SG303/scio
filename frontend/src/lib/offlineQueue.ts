@@ -158,37 +158,13 @@ function updateQueuedReview(id: string, change: OfflineReview | null): void {
 }
 
 /**
- * The queue without cards whose rating still waits on this device: whoever
- * loads or cached the queue does not know that rating yet and would have the
- * card rated a second time. Those cards are listed in `withheld`.
- *
- * Exception: a card that is still in a learning step after exactly that
- * rating. It belongs into the session, in the state the copy on this device
- * (`cached`) has it.
+ * The server's queue without cards whose rating still waits on this device:
+ * the server does not know it yet and would have them rated a second time.
  */
-export function studyableQueue(
-  queue: StudyQueueResponse,
-  cached: StudyQueueResponse | null,
-): StudyQueueResponse & { withheld: number[] } {
-  const lastRating = new Map(getReviews().map((r) => [r.cardId, reviewIdOf(r)]))
-  const again: FlashcardStudy[] = []
-  const withheld: number[] = []
-  const open = queue.cards.filter((card) => {
-    const rating = lastRating.get(card.id)
-    if (rating === undefined) return true
-    const learning = cached?.cards.find((c) => c.id === card.id && c.rated_by === rating)
-    if (learning) again.push(learning)
-    else withheld.push(card.id)
-    return false
-  })
-  const cards = [...open, ...again]
-  return { ...queue, cards, total_cards: cards.length, withheld }
-}
-
-/** How many of these cards have a rating that still waits on this device. */
-export function countWaitingCards(cardIds: number[]): number {
-  const waiting = new Set(getReviews().map((r) => r.cardId))
-  return cardIds.filter((id) => waiting.has(id)).length
+export function withoutPendingCards(queue: StudyQueueResponse): StudyQueueResponse {
+  const pending = new Set(getReviews().map((r) => r.cardId))
+  const cards = queue.cards.filter((card) => !pending.has(card.id))
+  return { ...queue, cards, total_cards: cards.length }
 }
 
 export function getPendingReviewCount(): number {
@@ -279,23 +255,6 @@ export function flushOfflineReviews(options: { force?: boolean } = {}): Promise<
   return flushPromise
 }
 
-/** How long studying waits for the ratings on this device to be sent. */
-const FLUSH_WAIT_MS = 3000
-
-/**
- * Give the waiting ratings a moment to be sent. If the server does not
- * answer, the flush goes on in the background (there is never a second one)
- * and its ratings stay queued.
- */
-export async function flushBriefly(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, FLUSH_WAIT_MS)
-  })
-  await Promise.race([flushOfflineReviews(), timeout])
-  clearTimeout(timer)
-}
-
 export interface RatingInput {
   cardId: number
   rating: 1 | 2 | 3 | 4
@@ -328,7 +287,7 @@ export async function saveRating(input: RatingInput): Promise<RatingOutcome> {
     clientReviewId: input.clientReviewId,
   }
   if (getPendingReviewCount() > 0) {
-    await flushBriefly()
+    await flushOfflineReviews()
     if (getPendingReviewCount() > 0) {
       queueOfflineReview(entry)
       return { status: 'queued' }

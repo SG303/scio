@@ -12,7 +12,6 @@ import { PendingReviewsNotice } from '@/components/flashcards/PendingReviewsNoti
 import { NeedsAttentionHint } from '@/components/flashcards/NeedsAttention'
 import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
-import { usePendingReviews } from '@/hooks/usePendingReviews'
 import { flashcardsApi } from '@/services/api'
 import { cn, parseApiDate } from '@/lib/utils'
 import { formatNextReview } from '@/lib/intervals'
@@ -31,9 +30,7 @@ import {
   cacheStudyQueue,
   getCachedStudyQueue,
   updateCachedStudyQueues,
-  countWaitingCards,
-  flushBriefly,
-  studyableQueue,
+  withoutPendingCards,
   flushOfflineReviews,
   isNetworkError,
   canStartOfflineStudy,
@@ -58,11 +55,7 @@ type SaveError = {
 }
 
 // The loaded queue, plus whether the offline copy could be stored
-type LoadedQueue = StudyQueueResponse & {
-  offlineCacheFailed?: boolean
-  /** Cards left out because their rating still waits on this device */
-  withheld: number[]
-}
+type LoadedQueue = StudyQueueResponse & { offlineCacheFailed?: boolean }
 
 // P5.2: single source of truth for the rating → stats-key mapping
 export type SessionStats = { again: number; hard: number; good: number; easy: number }
@@ -81,16 +74,7 @@ const nowMs = (): number => Date.now()
 /** Never negative: the server rejects that, and a device clock can jump back. */
 const elapsedMs = (since: number): number => Math.max(0, nowMs() - since)
 
-/**
- * One visit of the study page. When ratings that held cards back are saved or
- * discarded, the visit starts over with fresh data from the server.
- */
 export default function StudySession() {
-  const [visit, setVisit] = useState(0)
-  return <StudyVisit key={visit} onRestart={() => setVisit((v) => v + 1)} />
-}
-
-function StudyVisit({ onRestart }: { onRestart: () => void }) {
   const { deckId: deckIdParam } = useParams<{ deckId: string }>()
   const [searchParams] = useSearchParams()
   // One deck (/flashcards/:deckId/study) or several mixed (/flashcards/study?decks=1,2)
@@ -104,9 +88,6 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
   const queryClient = useQueryClient()
 
   const [study, setStudy] = useState<StudyState | null>(null)
-  // Cards left out of this session because their rating still waits here
-  const [withheld, setWithheld] = useState<number[]>([])
-  usePendingReviews() // re-render when a waiting rating is saved or discarded
   const [sessionId, setSessionId] = useState<number | null>(null)
   const [pendingSessionId, setPendingSessionId] = useState<number | null>(null)
   const [showResumePrompt, setShowResumePrompt] = useState(false)
@@ -282,10 +263,9 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
     queryKey: queryKeys.studyQueue(targetKey, sessionId),
     queryFn: async (): Promise<LoadedQueue> => {
       // Ratings waiting on this device first, or their cards come back as due
-      await flushBriefly()
-      const queue = studyableQueue(
+      await flushOfflineReviews()
+      const queue = withoutPendingCards(
         await studyTargetApi.studyQueue(target!, sessionId || undefined),
-        getCachedStudyQueue(targetKey!),
       )
       // P6.4: mirror the queue for offline studying
       return { ...queue, offlineCacheFailed: !cacheStudyQueue(targetKey!, queue) }
@@ -300,7 +280,7 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
       canStartOfflineStudy(incompleteSessionError, cachedQueue)
       || isNetworkError(error)
     )
-      ? studyableQueue(cachedQueue, cachedQueue)
+      ? cachedQueue
       : null
   )
 
@@ -308,7 +288,6 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
   // later refetches never reshuffle a running session
   if (effectiveQueue && study === null) {
     setStudy(startStudy(effectiveQueue.cards))
-    setWithheld(effectiveQueue.withheld)
   }
 
   // Fetch deck info for title
@@ -459,7 +438,7 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
 
     setSaveError(null)
     const requeued = requeueAfterRating(card, rating, response, nowMs())
-    updateCachedStudyQueues(card.id, requeued && { ...requeued.card, rated_by: clientReviewId })
+    updateCachedStudyQueues(card.id, requeued?.card ?? null)
     await advanceAfterRating(study, rating, requeued)
   }
 
@@ -495,11 +474,7 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
 
     const next = advanceStudy(state, requeued, nowMs())
 
-    if (!next && countWaitingCards(withheld) > 0) {
-      // Not complete yet: cards are missing only because their rating waits
-      setStudy({ ...state, queue: [], waiting: [], current: null, reviewsDone: state.reviewsDone + 1 })
-      setIsTransitioning(false)
-    } else if (!next) {
+    if (!next) {
       // Session complete: every card left is scheduled for a later day
       const totalTimeMs = elapsedMs(sessionStartTime.current)
 
@@ -578,18 +553,7 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
   // close the session right away, so it is not offered for resuming again
   const emptySessionClosed = useRef(false)
   const { mutate: completeSession } = completeSessionMutation
-  // Cards are missing only because their rating is not on the server yet: the
-  // session is not over. Once that is settled, the visit starts over.
-  const outOfCards = study !== null && study.current === null
-  const waitingCards = countWaitingCards(withheld)
-  const nothingToStudy = outOfCards && withheld.length === 0
-  const settled = outOfCards && withheld.length > 0 && waitingCards === 0
-  useEffect(() => {
-    if (!settled) return
-    queryClient.removeQueries({ queryKey: queryKeys.incompleteSession(targetKey) })
-    queryClient.removeQueries({ queryKey: queryKeys.studyQueue(targetKey, sessionId) })
-    onRestart()
-  }, [onRestart, queryClient, sessionId, settled, targetKey])
+  const nothingToStudy = study !== null && study.current === null
   useEffect(() => {
     if (!sessionId || !nothingToStudy || emptySessionClosed.current) return
     emptySessionClosed.current = true
@@ -723,28 +687,6 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
     )
   }
 
-  if (!study.current && withheld.length > 0) {
-    return (
-      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
-        <EmptyState
-          icon={CloudOff}
-          title="Ratings still to be saved"
-          description={
-            waitingCards === 1
-              ? 'You rated 1 card, but the server does not have the rating yet. Studying goes on once it is saved.'
-              : `You rated ${waitingCards} cards, but the server does not have the ratings yet. Studying goes on once they are saved.`
-          }
-          className="border-0 pb-6"
-        />
-        <PendingReviewsNotice className="w-full max-w-lg" />
-        <Button variant="outline" className="mt-6" onClick={() => navigate(backPath)}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          {backLabel}
-        </Button>
-      </div>
-    )
-  }
-
   if (!study.current) {
     return (
       <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
@@ -768,7 +710,6 @@ function StudyVisit({ onRestart }: { onRestart: () => void }) {
             </div>
           }
         />
-        <PendingReviewsNotice className="w-full max-w-lg" />
         <PracticeDialog
           deckIds={target.kind === 'deck' ? [target.deckId] : target.deckIds}
           open={showPracticeDialog}
