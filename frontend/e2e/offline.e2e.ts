@@ -1,0 +1,314 @@
+import type { Page } from '@playwright/test'
+import { expect, row, test } from './fixtures'
+
+// Deck 1 (Planets) has three open cards: 1 "Red Planet", 4 "third planet" and
+// 5 "brightest rings". Deck 2 (Capitals) has two: 6 "Norway" and 7 "Kenya".
+
+const LOG = 'scio:offline:reviews'
+const answerCard = (page: Page) => page.getByRole('button', { name: 'Show answer' })
+
+/** Rates the card on screen after checking that it is the expected one. */
+async function rate(page: Page, question: string, rating: 'Again' | 'Good' | 'Easy') {
+  await expect(answerCard(page)).toContainText(question)
+  await answerCard(page).click()
+  await page.getByRole('button', { name: new RegExp(`^${rating}`) }).click()
+}
+const progress = (page: Page, text: string) => expect(page.getByText(text, { exact: true })).toBeVisible()
+const serverDown = (page: Page) => page.route('**/api/**', (route) => route.abort())
+const serverBack = (page: Page) => page.unroute('**/api/**')
+const notSaved = (page: Page) => page.getByRole('heading', { name: 'Ratings still to be saved' })
+
+/** Ratings of a deck on the server. */
+async function stored(page: Page, deck = 1) {
+  const { per_deck } = await (await page.request.get('/api/flashcards/analytics')).json()
+  return per_deck.find((entry: { deck_id: number }) => entry.deck_id === deck).review_count as number
+}
+const session = async (page: Page, id: number) =>
+  (await page.request.get(`/api/flashcards/sessions/${id}`)).json()
+
+/** Opens a deck and returns the id of the session it starts. */
+async function openDeck(page: Page, deck: number) {
+  const started = page.waitForResponse(
+    (response) => response.url().endsWith('/api/flashcards/sessions') && response.request().method() === 'POST'
+  )
+  await page.goto(`/flashcards/${deck}/study`)
+  return (await (await started).json()).id as number
+}
+
+/** Ratings that wait on this device since an earlier visit. */
+const leaveWaiting = (page: Page, cards: { cardId: number; attempts?: number; queuedAt?: number }[]) =>
+  page.addInitScript(
+    ([key, entries]) => {
+      if (sessionStorage.getItem('seeded')) return
+      sessionStorage.setItem('seeded', 'yes')
+      localStorage.setItem(key, entries)
+    },
+    [
+      LOG,
+      JSON.stringify(
+        cards.map((card) => ({
+          rating: 3,
+          timeTakenMs: 1000,
+          sessionId: null,
+          queuedAt: Date.parse('2026-03-11T09:59:00Z') + card.cardId,
+          clientReviewId: `waiting-card-${card.cardId}`,
+          ...card,
+        }))
+      ),
+    ]
+  )
+
+test.describe('the server is unreachable', () => {
+  test.use({ allowedErrors: [/ERR_FAILED|status of 500/] })
+
+  test('rated cards stay away after a reload and count once', async ({ page }) => {
+    const before = await stored(page)
+    await openDeck(page, 1)
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await serverDown(page)
+    await rate(page, 'third planet', 'Easy')
+    await progress(page, '2 reviewed · 1 left')
+
+    await page.reload()
+    await progress(page, '0 reviewed · 1 left')
+    await rate(page, 'brightest rings', 'Easy')
+    await expect(notSaved(page)).toBeVisible()
+
+    await serverBack(page)
+    await page.getByRole('button', { name: 'Sync now' }).click()
+    await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+    expect(await stored(page)).toBe(before + 3)
+  })
+
+  test('back online, a rating that is still being sent keeps its card away', async ({ page }) => {
+    await openDeck(page, 1)
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await serverDown(page)
+    await rate(page, 'third planet', 'Easy')
+    await progress(page, '2 reviewed · 1 left')
+    await serverBack(page)
+
+    // The rating reaches the server only after the cards are on screen
+    let send = () => {}
+    const held = new Promise<void>((resolve) => (send = resolve))
+    await page.route('**/review*', async (route) => {
+      await held
+      await route.continue()
+    })
+    await page.reload()
+    await page.getByRole('button', { name: 'Continue Session' }).click()
+    await expect(answerCard(page)).toContainText('brightest rings')
+    await progress(page, '0 reviewed · 1 left')
+    send()
+  })
+
+  test('leaving while a rating waits keeps the session open', async ({ page }) => {
+    const id = await openDeck(page, 1)
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await page.route('**/review*', (route) => route.abort())
+    await rate(page, 'third planet', 'Easy')
+    await progress(page, '2 reviewed · 1 left')
+    await page.getByRole('button', { name: 'Exit session' }).click()
+    await expect(page).toHaveURL('/flashcards/1')
+    expect((await session(page, id)).completed_at).toBeNull()
+
+    await page.unroute('**/review*')
+    await page.goto('/flashcards/1/study')
+    await page.getByRole('button', { name: 'Continue Session' }).click()
+    await rate(page, 'brightest rings', 'Easy')
+    await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+    expect(await session(page, id)).toMatchObject({ cards_reviewed: 3, cards_good: 1, cards_easy: 2 })
+  })
+
+  test('a card rated Again comes back after a reload', async ({ page }) => {
+    await openDeck(page, 2)
+    await expect(answerCard(page)).toBeVisible()
+    await serverDown(page)
+    await rate(page, 'Norway', 'Again')
+    await progress(page, '1 reviewed · 2 left')
+    await page.reload()
+    await progress(page, '0 reviewed · 2 left')
+    await rate(page, 'Kenya', 'Easy')
+    await expect(page.getByText('Early – due again in a few minutes')).toBeVisible()
+    await rate(page, 'Norway', 'Easy')
+    await expect(notSaved(page)).toBeVisible()
+  })
+
+  test('all cards rated, reloaded twice: not caught up, the session stays open', async ({ page }) => {
+    const id = await openDeck(page, 2)
+    await expect(answerCard(page)).toBeVisible()
+    await serverDown(page)
+    await rate(page, 'Norway', 'Good')
+    await progress(page, '1 reviewed · 1 left')
+    await rate(page, 'Kenya', 'Easy')
+    for (let i = 0; i < 2; i++) {
+      await expect(notSaved(page)).toBeVisible()
+      await expect(page.getByText('2 ratings saved on this device, waiting to sync.')).toBeVisible()
+      await page.reload()
+    }
+    await expect(notSaved(page)).toBeVisible()
+    expect((await session(page, id)).completed_at).toBeNull()
+  })
+
+  test('a server error does not block the card, the rating waits', async ({ page }) => {
+    const before = await stored(page)
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    await page.route('**/review*', (route) => route.fulfill({ status: 500, json: { detail: 'Busy' } }))
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await expect(page.getByText('1 rating saved on this device, waiting to sync.')).toBeVisible()
+    await page.unroute('**/review*')
+    await rate(page, 'third planet', 'Easy')
+    await progress(page, '2 reviewed · 1 left')
+    await expect(page.getByText('waiting to sync.')).toHaveCount(0)
+    expect(await stored(page)).toBe(before + 2)
+  })
+
+  test('a rating the browser cannot store is not shown as saved', async ({ page }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('full', 'QuotaExceededError')
+      }
+    })
+    await openDeck(page, 1)
+    // With the server, studying works as usual
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await serverDown(page)
+    await rate(page, 'third planet', 'Easy')
+    await expect(page.getByRole('alert')).toContainText('Your rating was not saved')
+    await progress(page, '1 reviewed · 2 left')
+    await serverBack(page)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await progress(page, '2 reviewed · 1 left')
+  })
+})
+
+test.describe('ratings wait on this device', () => {
+  test('one that is saved while the cards load keeps its card away', async ({ page }) => {
+    await leaveWaiting(page, [{ cardId: 1 }])
+    const before = await stored(page)
+    // The server answers the list first, then saves the rating; the list
+    // arrives last and does not know about it
+    let listed = () => {}
+    const listAnswered = new Promise<void>((resolve) => (listed = resolve))
+    await page.route('**/review*', async (route) => {
+      await listAnswered
+      await route.continue()
+    })
+    await page.route('**/decks/1/study*', async (route) => {
+      const response = await route.fetch()
+      const saved = page.waitForResponse((r) => r.url().includes('/review'))
+      listed()
+      await (await saved).finished()
+      await expect.poll(() => stored(page)).toBe(before + 1)
+      await route.fulfill({ response })
+    })
+    await page.goto('/flashcards/1/study')
+    await expect(answerCard(page)).toContainText('third planet')
+    await progress(page, '0 reviewed · 2 left')
+  })
+
+  test('discarding one brings its card back into the running session', async ({ page }) => {
+    await leaveWaiting(page, [{ cardId: 1, attempts: 5 }])
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toContainText('third planet')
+    await progress(page, '0 reviewed · 2 left')
+    await page.getByRole('button', { name: 'Discard…' }).click()
+    await page.getByRole('button', { name: 'Discard', exact: true }).click()
+    await progress(page, '0 reviewed · 3 left')
+    await rate(page, 'third planet', 'Easy')
+    await rate(page, 'Red Planet', 'Good')
+    await rate(page, 'brightest rings', 'Easy')
+    await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+  })
+
+  test('a server that never answers does not block studying', async ({ page }) => {
+    await leaveWaiting(page, [{ cardId: 1 }])
+    const sent: string[] = []
+    await page.route('**/review*', (route) => {
+      sent.push(route.request().postDataJSON().client_review_id) // and no answer
+    })
+    await page.goto('/flashcards/1/study')
+    await rate(page, 'third planet', 'Easy')
+    await progress(page, '1 reviewed · 1 left')
+    await rate(page, 'brightest rings', 'Easy')
+    await expect(notSaved(page)).toBeVisible()
+    // Only one request at a time, and in the order of the ratings
+    expect(sent).toEqual(['waiting-card-1'])
+    const waiting = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), LOG)
+    expect(waiting.map((entry: { cardId: number }) => entry.cardId)).toEqual([1, 4, 5])
+  })
+
+  test('one from the study day before counts for that day', async ({ page }) => {
+    const perDay = async () => {
+      const { reviews_per_day } = await (await page.request.get('/api/flashcards/analytics')).json()
+      return Object.fromEntries(reviews_per_day.map((day: { date: string; reviews: number }) => [day.date, day.reviews]))
+    }
+    const before = await perDay()
+    // Rated at 03:50, before the study day changes at 04:00
+    await leaveWaiting(page, [{ cardId: 4, queuedAt: Date.parse('2026-03-11T03:50:00Z') }])
+    await page.goto('/flashcards')
+    await expect.poll(perDay).toEqual({ ...before, '2026-03-10': before['2026-03-10'] + 1 })
+  })
+})
+
+test.describe('flight mode', () => {
+  test.use({ allowedErrors: [/ERR_INTERNET_DISCONNECTED|ERR_FAILED/], serviceWorkers: 'allow' })
+
+  test('a rating is kept over a reload and sent later', async ({ page, context }) => {
+    const before = await stored(page)
+    await page.goto('/flashcards')
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined))
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    await context.setOffline(true)
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 2 left')
+    await page.reload()
+    await progress(page, '0 reviewed · 2 left')
+    await context.setOffline(false)
+    await expect.poll(() => stored(page)).toBe(before + 1)
+  })
+
+  test('a deck opened before opens from inside the app', async ({ page, context }) => {
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    await page.getByRole('button', { name: 'Exit session' }).click()
+    const study = page.getByRole('link', { name: 'Study (3)' })
+    await expect(study).toBeVisible()
+    await context.setOffline(true)
+    await study.click()
+    await expect(answerCard(page)).toContainText('Red Planet')
+  })
+
+  test('Exit leaves the session', async ({ page, context }) => {
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    await context.setOffline(true)
+    await page.getByRole('button', { name: 'Exit session' }).click()
+    await expect(page).toHaveURL('/flashcards/1')
+  })
+})
+
+test.describe('several decks', () => {
+  test.use({ allowedErrors: [/ERR_FAILED/] })
+
+  test('two decks share the ratings: a card rated in one is not offered in the other', async ({ page }) => {
+    await page.goto('/flashcards')
+    await expect(row(page, 'Planets')).toContainText('3 due')
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    await page.goto('/flashcards/study?decks=1,2')
+    await rate(page, 'Red Planet', 'Good')
+    await progress(page, '1 reviewed · 4 left')
+    await serverDown(page)
+    await page.goto('/flashcards/1/study')
+    await expect(answerCard(page)).toContainText('third planet')
+    await progress(page, '0 reviewed · 2 left')
+  })
+})
