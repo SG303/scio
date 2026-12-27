@@ -52,9 +52,8 @@ export function FlashcardStudy({
 
   // Until the flip, the answer and the rating buttons are only visually
   // hidden — inert keeps them out of the tab order and the accessibility
-  // tree. React 18 has no typed inert prop, so the attribute is spread in
-  // as an empty string (present = inert).
-  const hiddenUntilFlipped = isFlipped ? {} : { inert: '', 'aria-hidden': true }
+  // tree.
+  const hiddenUntilFlipped = isFlipped ? {} : { inert: true, 'aria-hidden': true }
 
   // P4.1: keyboard shortcuts (Space/Enter flips, 1–4 rates after the flip).
   // Listening on window keeps them working without clicking the card first —

@@ -6,6 +6,11 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Updated React, the library behind the user interface, from version 18 to 19.
+  Nothing changes in how Scio looks or works.
+
 ## [v0.16.0] - 2026-12-27
 
 ### Security
