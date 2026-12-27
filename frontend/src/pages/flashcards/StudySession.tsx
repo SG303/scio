@@ -69,6 +69,9 @@ export function ratingStatsKey(rating: 1 | 2 | 3 | 4): keyof SessionStats {
 // is measured is unchanged: Date.now() minus the card's start time.
 const nowMs = (): number => Date.now()
 
+/** Never negative: the server rejects that, and a device clock can jump back. */
+const elapsedMs = (since: number): number => Math.max(0, nowMs() - since)
+
 export default function StudySession() {
   const { deckId: deckIdParam } = useParams<{ deckId: string }>()
   const [searchParams] = useSearchParams()
@@ -339,7 +342,8 @@ export default function StudySession() {
       if (pendingStartedAt) {
         const startedAtMs = parseApiDate(pendingStartedAt).getTime()
         if (Number.isFinite(startedAtMs)) {
-          sessionStartTime.current = startedAtMs
+          // The server's clock can be ahead of this device
+          sessionStartTime.current = Math.min(startedAtMs, Date.now())
         }
       }
       setSessionId(pendingSessionId)
@@ -384,7 +388,7 @@ export default function StudySession() {
     const retry = saveError?.cardId === card.id && saveError.rating === rating ? saveError : null
     const clientReviewId = retry?.clientReviewId ?? newClientReviewId()
     const ratedAt = retry?.ratedAt ?? nowMs()
-    const timeTakenMs = retry?.timeTakenMs ?? ratedAt - cardStartTime.current
+    const timeTakenMs = retry?.timeTakenMs ?? Math.max(0, ratedAt - cardStartTime.current)
 
     // Start transition animation
     setIsTransitioning(true)
@@ -464,7 +468,7 @@ export default function StudySession() {
 
     if (!next) {
       // Session complete: every card left is scheduled for a later day
-      const totalTimeMs = Date.now() - sessionStartTime.current
+      const totalTimeMs = elapsedMs(sessionStartTime.current)
 
       if (sessionId) {
         try {
@@ -520,7 +524,7 @@ export default function StudySession() {
     if (exitRequestedRef.current) return
     exitRequestedRef.current = true
     if (sessionId) {
-      const totalTimeMs = Date.now() - sessionStartTime.current
+      const totalTimeMs = elapsedMs(sessionStartTime.current)
       try {
         await completeSessionMutation.mutateAsync({
           sessionId,
@@ -545,7 +549,7 @@ export default function StudySession() {
   useEffect(() => {
     if (!sessionId || !nothingToStudy || emptySessionClosed.current) return
     emptySessionClosed.current = true
-    completeSession({ sessionId, totalTimeMs: Date.now() - sessionStartTime.current })
+    completeSession({ sessionId, totalTimeMs: elapsedMs(sessionStartTime.current) })
   }, [completeSession, nothingToStudy, sessionId])
 
   // P6.4: replay offline-queued reviews when the connection is back

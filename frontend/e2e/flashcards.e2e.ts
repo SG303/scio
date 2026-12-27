@@ -150,3 +150,17 @@ test('assign a deck to a subject and delete a deck', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Delete Deck' }).getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText('Rivers', { exact: true })).toHaveCount(0)
 })
+
+test('a resumed session can be finished when the device clock is behind', async ({ page }) => {
+  const session = await (await page.request.post('/api/flashcards/sessions', { data: { deck_id: 1 } })).json()
+  await page.request.post(`/api/flashcards/cards/1/review?session_id=${session.id}`, { data: { rating: 3 } })
+  await page.clock.setSystemTime('2026-03-11T09:50:00Z')
+  await page.goto('/flashcards/1/study')
+  await page.getByRole('button', { name: 'Continue Session' }).click()
+  await expect(page.getByText('2 left')).toBeVisible()
+  await page.getByRole('button', { name: 'Exit session' }).click()
+  await expect(page).toHaveURL('/flashcards/1')
+  // Closed for good: the next visit starts fresh
+  await page.goto('/flashcards/1/study')
+  await expect(page.getByRole('button', { name: 'Show answer' })).toBeVisible()
+})
