@@ -62,11 +62,13 @@ not authorize a release.
    python3 -m unittest discover -s scripts -p 'test_*.py'
    (cd backend && uv run ruff check && uv run ruff format --check && uv run pytest)
    (cd frontend && npm run typecheck && npm run lint && npm test && npm run build)
+   (cd frontend && npm run test:e2e && npm run test:visual)
    ./scripts/docker-smoke.sh
    ```
 
    The smoke test builds the image, starts it without API keys and volumes, and
-   checks the health endpoint, the app version, and the web page.
+   checks the health endpoint, the app version, and the web page. The browser
+   tests and the image comparison are described in [AGENTS.md](AGENTS.md).
 4. Open the app with the prepared version and verify the affected workflows.
    Do not run paid AI generation without a corresponding request. Add a
    concrete, nontechnical click-test instruction to the changelog if needed
@@ -74,13 +76,14 @@ not authorize a release.
    update the PR.
 
 Regular CI checks version consistency, release script tests, and the Docker
-smoke test in addition to app tests. CI does not replace the manual click test.
+smoke test in addition to app tests, including the browser tests. It does not
+run the image comparison. CI does not replace the manual click test.
 
 ## Publish a release
 
 1. Merge the PR into `main` after CI passes. Do not create or push a tag by hand.
-2. Monitor the **Tests** workflow run on `main`. After all test jobs and the
-   Docker smoke test pass, its **Release** job compares `backend/app/VERSION`
+2. Monitor the **Tests** workflow run on `main`. After all test jobs, the
+   browser tests and the Docker smoke test pass, its **Release** job compares `backend/app/VERSION`
    with the existing tags. If `vX.Y.Z` exists, it publishes nothing. If the tag
    query fails, the job stops. For a new version it:
 
