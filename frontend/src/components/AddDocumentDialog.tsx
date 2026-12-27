@@ -120,7 +120,7 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
                     onClick={() => setAddMode(mode)}
                     className={cn(
                       'inline-flex h-8 items-center rounded-md px-3 text-sm font-medium transition-colors',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                       addMode === mode
                         ? 'bg-background text-foreground shadow-sm'
                         : 'text-muted-foreground hover:text-foreground'

@@ -380,7 +380,7 @@ export default function DeckDetail() {
                       aria-checked={active}
                       onClick={() => setCardFilter(filter)}
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                         active ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                       )}
                     >

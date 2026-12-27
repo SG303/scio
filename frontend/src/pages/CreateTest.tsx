@@ -491,7 +491,7 @@ function CreateTestWizard({
           </CardHeader>
           <CardContent className="space-y-6">
             {/* Summary */}
-            <dl className="divide-y rounded-lg border text-sm">
+            <dl className="[&>*+*]:border-t rounded-lg border text-sm">
               {([
                 ['Title', formData.title],
                 ['Subject', selectedSubject?.title ?? 'No subject'],

@@ -241,7 +241,7 @@ export default function TakeTest() {
                 aria-label={`Question ${i + 1}${answered ? ', answered' : ''}`}
                 className={cn(
                   'h-9 w-9 rounded-md border text-sm font-medium tabular-nums transition-colors',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                   i === currentQuestion
                     ? 'border-primary bg-primary text-primary-foreground'
                     : answered
@@ -279,7 +279,7 @@ export default function TakeTest() {
                     disabled={answerMutation.isPending}
                     className={cn(
                       'flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors sm:p-4',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                       selected
                         ? 'border-primary bg-primary/5 ring-1 ring-primary'
                         : 'hover:bg-accent/60'

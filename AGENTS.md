@@ -28,7 +28,7 @@ Keep this file and [docs/architecture.md](docs/architecture.md) current.
 | Layer | Technology |
 |-------|------------|
 | Backend | FastAPI (async), SQLAlchemy 2.0 async, aiosqlite, Pydantic v2 (`backend/`, uv) |
-| Frontend | React 19, TypeScript, Vite, TanStack Query v5, React Router v6, Tailwind, shadcn/ui (`frontend/`, npm) |
+| Frontend | React 19, TypeScript, Vite, TanStack Query v5, React Router v6, Tailwind 4 (theme in `src/index.css`), shadcn/ui (`frontend/`, npm) |
 | Data | SQLite at `data/scio.db`, uploads in `uploads/` (both runtime, git-ignored) |
 | AI | `backend/app/services/openrouter_client.py` routes every call (OpenRouter, Claude CLI, ChatGPT plan) |
 | Deployment | Docker (multi-stage image), Docker Compose, GitHub Actions → ghcr.io |

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
  */
 export function List({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn('divide-y overflow-hidden rounded-xl border bg-card', className)}>
+    <div className={cn('[&>*+*]:border-t overflow-hidden rounded-xl border bg-card', className)}>
       {children}
     </div>
   )
@@ -40,7 +40,7 @@ export function ListRow({ children, interactive, className }: ListRowProps) {
 
 /** Makes a row's title link cover the whole row; actions stay clickable above it. */
 export const rowLinkClass =
-  'after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring'
+  'after:absolute after:inset-0 focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring'
 
 export function ListIcon({ children, className }: { children: ReactNode; className?: string }) {
   return (

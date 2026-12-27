@@ -153,7 +153,7 @@ export default function Dashboard() {
               )
             }
           />
-          <div className="grid divide-y rounded-xl border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+          <div className="grid [&>*+*]:border-t rounded-xl border bg-card sm:grid-cols-3 sm:[&>*+*]:border-l sm:[&>*+*]:border-t-0">
             <div className="p-5">
               <p className="text-sm text-muted-foreground">Streak</p>
               <div className="mt-1 flex items-center gap-2">
@@ -227,7 +227,7 @@ export default function Dashboard() {
                 to={`/subjects/${subject.id}`}
                 className={cn(
                   'rounded-xl border bg-card p-4 transition-colors hover:bg-accent/60',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring'
                 )}
               >
                 <div className="flex items-start justify-between gap-3">

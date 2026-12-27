@@ -204,7 +204,7 @@ export default function SessionComplete() {
         </div>
 
         {/* Additional Stats */}
-        <dl className="grid grid-cols-3 divide-x rounded-xl border bg-card text-center">
+        <dl className="grid grid-cols-3 [&>*+*]:border-l rounded-xl border bg-card text-center">
           <div className="px-3 py-4">
             <dt className="text-xs text-muted-foreground">Time spent</dt>
             <dd className="mt-0.5 font-semibold tabular-nums">{timeString}</dd>

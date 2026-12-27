@@ -182,7 +182,7 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
                 )}
                 <button
                   type="button"
-                  className="flex items-center gap-1 rounded text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  className="flex items-center gap-1 rounded text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                   onClick={() => runExplain(true)}
                   disabled={disabled}
                 >

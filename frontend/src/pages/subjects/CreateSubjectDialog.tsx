@@ -260,7 +260,7 @@ export default function CreateSubjectDialog({
             {/* Summary */}
             <div className="space-y-2">
               <h4 className="text-sm font-medium">Summary</h4>
-              <dl className="divide-y rounded-lg border text-sm">
+              <dl className="[&>*+*]:border-t rounded-lg border text-sm">
                 {([
                   ['Name', formData.title],
                   ['Documents', formData.document_ids.length > 0 ? `${formData.document_ids.length} selected` : 'None'],

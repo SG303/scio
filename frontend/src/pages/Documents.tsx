@@ -151,7 +151,7 @@ export default function Documents() {
                       </RowActions>
                     </ListRow>
                     {openBooks.has(doc.id) && (
-                      <div className="divide-y border-t bg-muted/30">
+                      <div className="[&>*+*]:border-t border-t bg-muted/30">
                         {chapters.map((chapter) => (
                           <ListRow key={chapter.id} className="min-h-12 py-2 pl-16">
                             <div className="min-w-0 flex-1">

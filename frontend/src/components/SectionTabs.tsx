@@ -19,7 +19,7 @@ export function SectionTabs({ tabs, label }: { tabs: SectionTab[]; label: string
           className={({ isActive }) =>
             cn(
               '-mb-px border-b-2 px-3 pb-2.5 pt-1 text-sm transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-t-md',
+              'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded-t-md',
               isActive
                 ? 'border-primary font-medium text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
