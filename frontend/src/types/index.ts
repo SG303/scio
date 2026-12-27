@@ -257,6 +257,9 @@ export interface FlashcardStudy {
   // Problem card ("needs attention"); missing in older cached queues
   lapses?: number
   needs_attention?: boolean
+  // Only in the copy on this device: the rating that put the card into its
+  // learning step, see studyableQueue
+  rated_by?: string
 }
 
 export interface StudySession {

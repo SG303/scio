@@ -72,9 +72,15 @@ AGENTS.md.
   updates the mirrored queues that contain the card
   (`updateCachedStudyQueues`): it leaves them, or moves to the end while it
   is still in a learning step. Without that, a reload offline offered rated
-  cards again. When the server is back, the study page sends the waiting
-  ratings before it loads the cards and leaves out cards whose rating could
-  still not be sent (`withoutPendingCards`), so no card is rated twice. Ratings that cannot reach the server go
+  cards again. The study page gives waiting ratings up to 3 s to be
+  sent before it loads the cards or saves a new rating (`flushBriefly`; the
+  flush itself goes on, there is never a second one). `studyableQueue`, used
+  for the server's queue and for the copy, leaves out cards whose rating
+  still waits, so no card is rated twice. Only a card in a learning step
+  after exactly that rating stays (`rated_by` in the copy). While cards are
+  missing for this reason, the session is not over: instead of "All caught
+  up" the page shows `PendingReviewsNotice` and does not complete the
+  session; once the ratings are saved or discarded, the visit starts over. Ratings that cannot reach the server go
   into a queue (`lib/offlineQueue.ts`) and are replayed **in order** (on
   mount, on the `online` event and app-wide in `App.tsx`). Every rating
   carries a random `client_review_id` (`lib/randomId.ts`, via
