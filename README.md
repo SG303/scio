@@ -30,7 +30,7 @@ Your AI Learning Hub. Upload study materials, generate practice tests, create fl
 ![Scio](https://img.shields.io/badge/AI-Powered-blue)
 ![Docker](https://img.shields.io/badge/Docker-Ready-blue)
 ![Python](https://img.shields.io/badge/Python-3.15-green)
-![React](https://img.shields.io/badge/React-18-blue)
+![React](https://img.shields.io/badge/React-19-blue)
 
 ## Features
 
@@ -292,7 +292,7 @@ scio/
 ## Tech Stack
 
 - **Backend**: FastAPI, SQLAlchemy, SQLite, aiosqlite
-- **Frontend**: React 18, TypeScript, Tailwind CSS, TanStack Query
+- **Frontend**: React 19, TypeScript, Tailwind CSS, TanStack Query
 - **AI**: OpenRouter API (access to multiple LLM providers)
 - **Theming**: Light/dark via semantic CSS variables — follows the system setting by default, with a Sun/Moon toggle persisting the choice in localStorage (`scio-theme`)
 - **Container**: Docker with multi-stage build

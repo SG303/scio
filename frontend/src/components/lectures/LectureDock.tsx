@@ -104,7 +104,7 @@ function EditorSession({
   // Current editor state and the state last confirmed by the server
   const latest = useRef<LectureDraft>(start.draft)
   const saved = useRef<LectureDraft>(start.serverCopy)
-  const timer = useRef<number>()
+  const timer = useRef<number>(undefined)
   const inflight = useRef<Promise<boolean> | null>(null)
 
   const saveMutation = useMutation({
