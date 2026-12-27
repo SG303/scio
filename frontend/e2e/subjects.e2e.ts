@@ -32,6 +32,8 @@ test('create, edit and delete a subject', async ({ page }) => {
   await edit.getByRole('button', { name: 'Continue' }).click()
   await expect(edit.getByLabel('Language')).toHaveText('German')
   await edit.getByRole('button', { name: 'Save Changes' }).click()
+  await expect(edit).toBeHidden()
+  await expect(row(page, 'Harmony')).toBeVisible()
 
   await page.reload()
   await expect(row(page, 'Harmony')).toBeVisible()
