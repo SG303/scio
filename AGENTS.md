@@ -62,7 +62,8 @@ and shared constants in `src/lib/constants.ts`, generated shadcn code in
 | Frontend lint | `cd frontend && npm run lint` (existing warnings are known, see `eslint.config.js`, and do not block) |
 | Frontend tests | `cd frontend && npm test` |
 | Release metadata | `python3 scripts/release.py check` and `python3 -m unittest discover -s scripts -p 'test_*.py'` |
-| Docker build | `docker build .` (only for Dockerfile/Compose changes; before releases also `cd frontend && npm run build`) |
+| Docker smoke test | `./scripts/docker-smoke.sh` builds and starts the image without API keys (only for Dockerfile/Compose changes and before releases) |
+| Shell scripts | `shellcheck scripts/*.sh && shfmt -d scripts/*.sh` (only when they change) |
 
 **Never commit while one of these checks is red.** In addition, the owner
 checks every finished work package by using the app: deliver a one-line,
@@ -151,17 +152,18 @@ or the cross-origin protection, read the matching section of
 - Document relevant changes under `## [Unreleased]` in `CHANGELOG.md`; do not
   bump versions for every change.
 - `backend/app/VERSION` is the authoritative version; sync the frontend with
-  `python3 scripts/release.py prepare X.Y.Z`. Releases are prepared as
-  `chore: release vX.Y.Z` and merged through a PR; pushing a tag triggers
-  tests → GHCR image → GitHub release.
-- `cpm` or `yolo` on a user-visible change counts as a publication request:
-  after the change is merged, prepare and publish the next release (SemVer
-  bump chosen from `Unreleased`). Otherwise tag and push only on request.
-  Never change existing tags or published release artifacts, and never reset
-  user data automatically.
+  `python3 scripts/release.py prepare X.Y.Z`. Prepare the version in the PR of
+  the change. After the merge, `.github/workflows/tests.yml` runs all tests and
+  the Docker smoke test, then publishes GHCR image → tag `vX.Y.Z` → GitHub
+  release. Never push a release tag by hand.
+- **Merging a new version publishes it.** `cpm` or `yolo` on a user-visible
+  change counts as a publication request: include the next version in the same
+  PR (SemVer bump chosen from `Unreleased`). Otherwise change the version only
+  on request. Never change existing tags or published release artifacts, and
+  never reset user data automatically.
 
 ## Deviations from baseline
 
-- `tool-canon`: `scripts/` are plain Python scripts without third-party
-  dependencies, tested with `unittest` and not covered by the backend's uv
-  project or ruff.
+- `tool-canon`: the Python scripts in `scripts/` have no third-party
+  dependencies, are tested with `unittest` and are not covered by the
+  backend's uv project or ruff.

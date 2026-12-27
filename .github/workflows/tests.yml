@@ -1,3 +1,5 @@
+# Tests every pull request and every push to main. A push to main also publishes
+# the version in backend/app/VERSION if it is not released yet (see RELEASING.md).
 name: Tests
 
 on:
@@ -7,6 +9,13 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  # Never cancel a running job on main: it may release a version. GitHub still
+  # replaces a run that is only waiting when a newer push arrives; the newer
+  # run then releases the version.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   release-metadata:
@@ -79,3 +88,89 @@ jobs:
       - name: Run frontend unit tests
         working-directory: frontend
         run: npm test
+
+  # Starts the image and checks that it answers, without API keys or AI calls.
+  docker-smoke:
+    name: Docker smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Docker smoke test
+        run: ./scripts/docker-smoke.sh
+
+  # Publishes a new version: image as <version> and <major.minor> on GHCR first,
+  # then the tag and the GitHub release. An existing tag is never moved. If a run
+  # fails, re-run it. No build cache in this job: a poisoned cache could reach
+  # the release.
+  release:
+    name: Release
+    needs: [release-metadata, backend-tests, frontend-checks, docker-smoke]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the GitHub release
+      packages: write # push the image to GHCR
+    env:
+      IMAGE: ghcr.io/sg303/scio
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check for a new version
+        id: version
+        run: |
+          version="$(cat backend/app/VERSION)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$version' is not a MAJOR.MINOR.PATCH version"
+            exit 1
+          fi
+          tag="v$version"
+          # A failed query aborts the step; only an empty result means "not released".
+          existing="$(git ls-remote --tags origin "refs/tags/$tag")"
+          if [[ -n "$existing" ]]; then
+            echo "$tag is already released"
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "minor=${version%.*}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Read the release notes from CHANGELOG.md
+        if: steps.version.outputs.new == 'true'
+        run: python3 scripts/release.py notes --output "$RUNNER_TEMP/notes.md"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.version.outputs.new == 'true'
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: steps.version.outputs.new == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Build and push the image
+        if: steps.version.outputs.new == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+            ${{ env.IMAGE }}:${{ steps.version.outputs.minor }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Create the tag and the release
+        if: steps.version.outputs.new == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --repo "$REPO" --target "$GITHUB_SHA" \
+            --title "Scio $TAG" --notes-file "$RUNNER_TEMP/notes.md" --latest

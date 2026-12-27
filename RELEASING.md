@@ -1,8 +1,9 @@
 # Release Management
 
 This guide is mandatory for maintainers and AI agents. Scio uses Semantic
-Versioning, a maintained changelog, and explicitly triggered releases.
-Merging to `main` alone does not publish anything. No additional services,
+Versioning, a maintained changelog, and releases on merge: when a merge to
+`main` brings a new version in `backend/app/VERSION`, CI publishes it. A merge
+without a new version publishes nothing. No additional services,
 tokens, or release dependencies are required: GitHub Actions uses `GITHUB_TOKEN`.
 
 All content published to GitHub must be in English, including commit messages,
@@ -13,7 +14,10 @@ do not change existing tags or published release artifacts.
 
 ## Versions and changes
 
-- Tags: `vMAJOR.MINOR.PATCH`, stable releases only; no prereleases.
+- Git tags: `vMAJOR.MINOR.PATCH`, stable releases only; no prereleases.
+  Changelog headings use the same form (`## [vX.Y.Z] - YYYY-MM-DD`).
+- Image tags: `X.Y.Z` and `X.Y`, without `v` and without `latest`. Images up to
+  0.15.0 were published as `vX.Y.Z` and `latest`; those tags stay untouched.
 - `PATCH`: compatible bug fixes; `MINOR`: new features;
   `MAJOR`: incompatible changes starting at 1.0. Before 1.0, incompatible
   changes require a new minor version and an explicit upgrade note.
@@ -32,9 +36,16 @@ do not change existing tags or published release artifacts.
 
 ## Prepare a release
 
+Merging a new version publishes it, so change the version only when publication
+has been requested; `cpm` or `yolo` on a user-visible change counts as such a
+request. Setting up this process or making a regular feature change alone does
+not authorize a release.
+
 1. Fetch current tags and `main` (`git fetch origin --tags`), then review the
-   changelog and changes since the previous tag. Prepare the release on a
-   dedicated branch; do not commit unrelated working files or user data.
+   changelog and changes since the previous tag. Prepare the version on the
+   branch of the change, in the same PR; use a dedicated branch only to release
+   changes that are already merged. Do not commit unrelated working files or
+   user data.
 2. Review `Unreleased` in full and choose the new version. From the repository root:
 
    ```bash
@@ -49,59 +60,44 @@ do not change existing tags or published release artifacts.
 
    ```bash
    python3 -m unittest discover -s scripts -p 'test_*.py'
-   (cd backend && .venv/bin/pytest)  # alternatively: pytest in an activated environment
+   (cd backend && uv run ruff check && uv run ruff format --check && uv run pytest)
    (cd frontend && npm run typecheck && npm run lint && npm test && npm run build)
-   docker build -t scio:release-check .
+   ./scripts/docker-smoke.sh
    ```
 
+   The smoke test builds the image, starts it without API keys and volumes, and
+   checks the health endpoint, the app version, and the web page.
 4. Open the app with the prepared version and verify the affected workflows.
    Do not run paid AI generation without a corresponding request. Add a
    concrete, nontechnical click-test instruction to the changelog if needed
-   for the release. Commit as `chore: release vX.Y.Z`, open a PR, and merge
-   into `main` after CI passes.
+   for the release. Commit the version as `chore: release vX.Y.Z` and open or
+   update the PR.
 
-Regular CI checks version consistency and release script tests in addition
-to app tests. CI does not replace the manual click test.
+Regular CI checks version consistency, release script tests, and the Docker
+smoke test in addition to app tests. CI does not replace the manual click test.
 
 ## Publish a release
 
-Proceed only when publication has been requested; `cpm` or `yolo` on a
-user-visible change counts as such a request. Setting up this process or
-making a regular feature change alone does not authorize a release.
+1. Merge the PR into `main` after CI passes. Do not create or push a tag by hand.
+2. Monitor the **Tests** workflow run on `main`. After all test jobs and the
+   Docker smoke test pass, its **Release** job compares `backend/app/VERSION`
+   with the existing tags. If `vX.Y.Z` exists, it publishes nothing. If the tag
+   query fails, the job stops. For a new version it:
 
-1. Check out the merged release commit on `main`, ensure the working tree
-   is clean, and validate metadata again. Example:
+   1. reads the dated changelog section as release notes and stops if it is
+      missing or empty;
+   2. builds and pushes `ghcr.io/sg303/scio:X.Y.Z` and `ghcr.io/sg303/scio:X.Y`;
+   3. creates the tag `vX.Y.Z` on the merged commit and the GitHub Release.
 
-   ```bash
-   git switch main
-   git pull --ff-only origin main
-   python3 scripts/release.py check --tag v0.6.1
-   git tag -a v0.6.1 -m 'Scio v0.6.1'
-   git push origin v0.6.1
-   ```
+3. Verify the version under GitHub → Releases and the GHCR tag. A release is
+   considered published only after the entire workflow succeeds.
 
-   Replace the version. Each release needs a new tag. Never move, delete,
-   or reuse an existing tag for another commit.
-2. Monitor the **Build and Push Docker Image** workflow. It requires a matching
-   stable tag on a commit from `main`, validates metadata, and runs backend
-   tests, frontend typechecking, lint, and unit tests. Only then does it build
-   and publish the image:
-
-   - `ghcr.io/sg303/scio:vX.Y.Z`
-   - `ghcr.io/sg303/scio:latest`
-
-3. Only after the image has been pushed successfully does the workflow create
-   a GitHub Release using exactly the dated changelog section as release notes.
-   Verify it under GitHub → Releases → version; check the Actions run and GHCR
-   tag. A release is considered published only after the entire workflow succeeds.
-
-Manual workflow dispatch is intended only for retries on the **same tag**,
-not on a branch. If a run fails, rerun the failed jobs; an existing GitHub Release
-will receive updated notes. If code needs changing, prepare a new version
-instead of moving the tag. Publications run serially. Publish new versions only
-in ascending order: rerunning the entire workflow for an old tag would also
-point `latest` at that version. If the release step fails, rerun only the failed
-jobs, rather than the successful image build.
+If a run fails, rerun the failed jobs: the tag is created last, so a rerun
+publishes the same commit again until the release exists. If code needs changing
+after the tag exists, prepare a new version. Never move, delete, or reuse an
+existing tag for another commit. Runs on `main` are serialized and a running one
+is never cancelled; a waiting run can be replaced by a newer push, which then
+publishes the version.
 
 ## Update and rollback on the owner's installation
 
@@ -120,10 +116,11 @@ a specific release:
    existing notes and images. `/docs` shows the installed app version.
 
 Alternatively, replace `build: .` in the local Compose file with
-`image: ghcr.io/sg303/scio:vX.Y.Z`, then run
+`image: ghcr.io/sg303/scio:X.Y.Z` (`vX.Y.Z` up to 0.15.0), then run
 `docker compose pull && docker compose up -d --no-build`. Keep volumes and
 settings. Record the image digest from GHCR for reproducible deployments;
-`latest` is a moving pointer and is unsuitable as a rollback target.
+`X.Y` is a moving pointer and is unsuitable as a rollback target; `latest` is
+no longer updated.
 
 If problems occur, stop the container, restore the previous code tag or image
 digest together with matching backups of `data/` and `uploads/`, and restart.
