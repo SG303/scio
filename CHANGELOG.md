@@ -13,12 +13,6 @@ and uses [Semantic Versioning](https://semver.org/).
 - Lecture notes: the last characters are no longer lost when you close the
   editor, switch to another lecture, finish it or reload the page right after
   typing.
-- Studying without a connection: cards you already rated no longer come back
-  after a reload, and no card is rated twice.
-- While ratings still wait on your device, the study page says so instead of
-  "All caught up". You can send or discard them right there.
-- Studying no longer gets stuck when the server does not answer while your
-  waiting ratings are being sent.
 - You can finish a resumed study session even if the clock of your device is
   behind the server.
 - A subject counts a test as taken only once it is finished.

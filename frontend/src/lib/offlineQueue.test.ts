@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FlashcardStudy, ReviewResponse, StudyQueueResponse } from '@/types'
+import type { ReviewResponse } from '@/types'
 
 const submitReview = vi.fn()
 vi.mock('@/services/api', async () => {
@@ -11,17 +11,13 @@ const { ApiError } = await import('@/services/api')
 const {
   MAX_SYNC_ATTEMPTS,
   OfflineStorageError,
-  cacheStudyQueue,
   canStartOfflineStudy,
   discardStuckReviews,
   flushOfflineReviews,
-  getCachedStudyQueue,
   getPendingReviewCount,
   getStuckReviewCount,
   queueOfflineReview,
   saveRating,
-  updateCachedStudyQueues,
-  studyableQueue,
 } = await import('./offlineQueue')
 
 class MemoryStorage {
@@ -33,12 +29,6 @@ class MemoryStorage {
   setItem(key: string, value: string) {
     if (this.failWrites) throw new DOMException('full', 'QuotaExceededError')
     this.data.set(key, value)
-  }
-  get length() {
-    return this.data.size
-  }
-  key(index: number) {
-    return [...this.data.keys()][index] ?? null
   }
   removeItem(key: string) {
     this.data.delete(key)
@@ -80,93 +70,7 @@ const queued = (over = {}) => ({
   ...over,
 })
 
-const card = (id: number, over: Partial<FlashcardStudy> = {}): FlashcardStudy => ({
-  id,
-  front: `Q${id}`,
-  back: `A${id}`,
-  state: 'review',
-  ...over,
-})
-const queueOf = (...cards: FlashcardStudy[]): StudyQueueResponse => ({
-  deck_id: 1,
-  total_cards: cards.length,
-  cards,
-})
-const cachedIds = (key: string | number) => getCachedStudyQueue(key)?.cards.map((c) => c.id)
-
-describe('cached study queues', () => {
-  it('drops a rated card from every cached queue, its deck and mixed ones', () => {
-    cacheStudyQueue(1, queueOf(card(7), card(8)))
-    cacheStudyQueue('mixed:1,2', queueOf(card(9), card(7)))
-    cacheStudyQueue(3, queueOf(card(5)))
-
-    updateCachedStudyQueues(7, null)
-
-    expect(cachedIds(1)).toEqual([8])
-    expect(getCachedStudyQueue(1)?.total_cards).toBe(1)
-    expect(cachedIds('mixed:1,2')).toEqual([9])
-    expect(cachedIds(3)).toEqual([5])
-  })
-
-  it('moves a card that is still being learned to the end, in its new state', () => {
-    cacheStudyQueue(1, queueOf(card(7, { state: 'new' }), card(8)))
-    cacheStudyQueue('mixed:1,2', queueOf(card(7, { state: 'new', deck_title: 'Planets' }), card(9)))
-
-    updateCachedStudyQueues(7, card(7, { state: 'learning', deck_title: 'Planets' }))
-
-    expect(cachedIds(1)).toEqual([8, 7])
-    expect(getCachedStudyQueue(1)?.cards[1]).toMatchObject({ state: 'learning' })
-    expect(getCachedStudyQueue(1)?.cards[1].deck_title).toBeUndefined()
-    expect(getCachedStudyQueue('mixed:1,2')?.cards[1].deck_title).toBe('Planets')
-  })
-
-  it('leaves out cards whose rating still waits on this device', () => {
-    queueOfflineReview(queued({ cardId: 7 }))
-    expect(studyableQueue(queueOf(card(7), card(8)), null)).toMatchObject({
-      total_cards: 1,
-      cards: [{ id: 8 }],
-      withheld: [7],
-    })
-  })
-
-  it('keeps a card that is in a learning step after exactly the waiting rating', () => {
-    queueOfflineReview(queued({ cardId: 7, clientReviewId: 'again-0001' }))
-    const server = queueOf(card(7, { state: 'new' }), card(8))
-    const learning = card(7, { state: 'learning', rated_by: 'again-0001' })
-    const ids = (queue: StudyQueueResponse) => queue.cards.map((c) => `${c.id} ${c.state}`)
-
-    const kept = studyableQueue(server, queueOf(learning))
-    expect(ids(kept)).toEqual(['8 review', '7 learning'])
-    expect(kept.withheld).toEqual([])
-
-    // A later rating is waiting too: the copy no longer tells its state
-    queueOfflineReview(queued({ cardId: 7, clientReviewId: 'good-00002' }))
-    expect(studyableQueue(server, queueOf(learning)).withheld).toEqual([7])
-  })
-})
-
 describe('saveRating', () => {
-  it('does not wait forever for a server that never answers', async () => {
-    vi.useFakeTimers()
-    let answer = (_: ReviewResponse) => {}
-    try {
-      queueOfflineReview(queued())
-      submitReview.mockImplementation(() => new Promise((resolve) => (answer = resolve)))
-      const outcome = saveRating(rating())
-      await vi.advanceTimersByTimeAsync(3000)
-      expect(await outcome).toEqual({ status: 'queued' })
-      expect(submitReview).toHaveBeenCalledTimes(1)
-      expect(JSON.parse(storage.getItem('scio:offline:reviews')!)).toMatchObject([
-        { clientReviewId: 'offline-again01' },
-        { clientReviewId: 'live-good-0001' },
-      ])
-    } finally {
-      vi.useRealTimers()
-      answer(ok(7, 1)) // ends the running flush, there is only one for all tests
-      await flushOfflineReviews()
-    }
-  })
-
   it('replays a queued offline Again before a live Good of the same card', async () => {
     queueOfflineReview(queued())
     submitReview.mockImplementation((cardId, r) => Promise.resolve(ok(cardId, r)))
