@@ -201,6 +201,9 @@ npm run dev        # Vite dev server on port 3000, API proxied to port 8000
 npm test           # Vitest unit tests
 npm run typecheck
 npm run lint
+npx playwright install --only-shell chromium   # once, for the browser tests
+npm run test:e2e     # main flows in a real browser, with sample data
+npm run test:visual  # compares pages with reference images (needs Docker)
 ```
 
 ### Project Structure
@@ -220,6 +223,7 @@ scio/
 │       └── schemas/        # Pydantic schemas
 └── frontend/
     ├── package.json
+    ├── e2e/                # Browser tests and reference images
     └── src/
         ├── App.tsx
         ├── pages/          # Page components

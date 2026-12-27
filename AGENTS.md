@@ -61,6 +61,8 @@ and shared constants in `src/lib/constants.ts`, generated shadcn code in
 | Frontend type check | `cd frontend && npm run typecheck` |
 | Frontend lint | `cd frontend && npm run lint` (existing warnings are known, see `eslint.config.js`, and do not block) |
 | Frontend tests | `cd frontend && npm test` |
+| Browser tests | `cd frontend && npm run test:e2e` (once before: `npx playwright install --only-shell chromium`) |
+| Image comparison | `cd frontend && npm run test:visual` (needs Docker; only for changes that can affect how the frontend looks, including dependency updates) |
 | Release metadata | `python3 scripts/release.py check` and `python3 -m unittest discover -s scripts -p 'test_*.py'` |
 | Docker smoke test | `./scripts/docker-smoke.sh` builds and starts the image without API keys (only for Dockerfile/Compose changes and before releases) |
 | Shell scripts | `shellcheck scripts/*.sh && shfmt -d scripts/*.sh` (only when they change) |
@@ -69,6 +71,27 @@ and shared constants in `src/lib/constants.ts`, generated shadcn code in
 checks every finished work package by using the app: deliver a one-line,
 non-technical test instruction with every change ("Study 5 cards → after a
 reload the resume prompt appears").
+
+## Browser tests
+
+`frontend/e2e/` (Playwright) runs the built frontend against the real backend.
+`backend/tests/e2e_server.py` starts it on a temporary database with invented
+sample data, a fixed time and no API key; every test starts with fresh data
+and fails on console errors or requests to other hosts. Never point these
+tests at real data or a real AI.
+
+- Files are named `*.e2e.ts`, because Vitest picks up `*.test.ts` and `*.spec.ts`.
+- Reference images are in `frontend/e2e/screenshots/`. They are only compared
+  locally, with the browser from Playwright's Docker image. CI runs the
+  behavior tests only: Dependabot updates Playwright (and with it the browser)
+  on its own, which would turn that check red until someone renews the images.
+- For a change that can affect the look, run `npm run test:visual` on `main`
+  first. If it already differs there (e.g. after a browser update), renew the
+  images in a separate commit before you start.
+- Up to 20 pixels per image may differ (noise between runs). Differences: `npx playwright show-report --host 0.0.0.0`. If a change is
+  intended, renew only the affected images with
+  `npm run test:visual -- -g <name> --update-snapshots` and look at them; every
+  renewed image stays in the Git history.
 
 ## Database and migrations
 
