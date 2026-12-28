@@ -21,6 +21,7 @@ import { ratingStyles } from '@/lib/studyColors'
 import { parseStudyTarget, studyTargetApi, studyTargetKey, studyTargetPath } from '@/lib/studyTarget'
 import { openCards, waitingRatings, type StudyList } from '@/lib/openCards'
 import { showNext, studyCardKey, type StudyState } from '@/lib/sessionQueue'
+import { withTimeLimit } from '@/lib/timeLimit'
 import {
   canStartOfflineStudy,
   flushOfflineReviews,
@@ -30,6 +31,7 @@ import {
   OfflineStorageError,
   readLog,
   readStudyList,
+  reportLostRating,
   saveRating,
   storeStudyList,
   subscribePendingReviews,
@@ -137,8 +139,11 @@ export default function StudySession() {
   const online = useOnlineStatus()
 
   // Clean up pending timeouts on unmount
+  const isOpenRef = useRef(true)
   useEffect(() => {
+    isOpenRef.current = true
     return () => {
+      isOpenRef.current = false
       if (transitionTimeoutRef.current) {
         clearTimeout(transitionTimeoutRef.current)
       }
@@ -338,7 +343,7 @@ export default function StudySession() {
   const completeSessionMutation = useMutation({
     networkMode: 'always',
     mutationFn: ({ sessionId, totalTimeMs }: { sessionId: number; totalTimeMs: number }) =>
-      flashcardsApi.completeSession(sessionId, totalTimeMs),
+      withTimeLimit((signal) => flashcardsApi.completeSession(sessionId, totalTimeMs, signal)),
     onSuccess: () => {
       // P3.2: after a session ends, the deck's due counts and the global
       // stats must be fresh — the session end is the single moment where
@@ -446,6 +451,11 @@ export default function StudySession() {
         setNextReviewHint(null)
       }
     } catch (err) {
+      // The page was left meanwhile: nobody would see the banner
+      if (!isOpenRef.current) {
+        reportLostRating()
+        return
+      }
       // Not saved — unfreeze the card and offer a retry for exactly this
       // card; the rating is only counted once it was actually saved
       ratingRef.current = false

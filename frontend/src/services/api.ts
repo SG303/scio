@@ -538,10 +538,11 @@ export const flashcardsApi = {
       body: JSON.stringify({ deck_id: deckId, deck_ids: deckIds }),
     }),
   
-  completeSession: (sessionId: number, totalTimeMs: number) =>
+  completeSession: (sessionId: number, totalTimeMs: number, signal?: AbortSignal) =>
     fetchApi<StudySession>(`/flashcards/sessions/${sessionId}/complete`, {
       method: 'POST',
       body: JSON.stringify({ total_time_ms: totalTimeMs }),
+      signal,
     }),
   
   getSession: (sessionId: number) =>

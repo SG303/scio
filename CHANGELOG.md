@@ -9,7 +9,7 @@ and uses [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - Studying without a connection: cards you already rated no longer come back
-  after a reload or when the connection returns, and no rating is stored
+  after a reload or when the connection returns, so you no longer rate them
   twice.
 - Studying in flight mode works: you can open a deck inside the app, go on
   after each rating and leave with "Exit". Ratings are kept on your device
@@ -18,6 +18,8 @@ and uses [Semantic Versioning](https://semver.org/).
   device. The study page says what waits and lets you send or discard it.
 - If the server refuses a waiting rating for good, a message says so. Before,
   the rating disappeared without a word.
+- Ending a study session no longer hangs when the server does not answer. After
+  15 seconds Scio goes on.
 - Practice tests: an answer you click right after opening a new test is saved
   at once. Before, a message could say that it was not saved.
 
@@ -25,6 +27,7 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - When the server has a problem while you rate a card, studying goes on and the
   rating waits on your device. Before, the card was blocked with "Save failed".
+- Updated the libraries Scio is built with to their latest minor versions.
 
 ### Upgrade notes
 

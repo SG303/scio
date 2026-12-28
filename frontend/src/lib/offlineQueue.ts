@@ -2,6 +2,7 @@ import { toast } from '@/components/Toaster'
 import { flashcardsApi, ApiError } from '@/services/api'
 import { isObsolete, isWaiting, type LoggedRating, type StudyList } from '@/lib/openCards'
 import { randomId } from '@/lib/randomId'
+import { withTimeLimit } from '@/lib/timeLimit'
 import type { FlashcardStudy, ReviewResponse } from '@/types'
 
 /**
@@ -35,10 +36,6 @@ export const MAX_SYNC_ATTEMPTS = 5
 
 /** How long studying waits for ratings to be sent before it goes on. */
 const SEND_WAIT_MS = 3000
-
-/** A rating request without an answer is given up after this time. The server
- * may still store it; the next attempt has the same id. */
-const REQUEST_LIMIT_MS = 15_000
 
 /** The browser refused to store data (storage full, blocked or private mode). */
 export class OfflineStorageError extends Error {
@@ -237,31 +234,28 @@ export function discardStuckReviews(): void {
 
 // ---------- sending ----------
 
+/** For a rating that is lost while its card is no longer on screen. */
+export function reportLostRating(): void {
+  toast.error('A rating could not be saved. Its card keeps its old schedule.')
+}
+
 // Ratings being given right now, with what became of them. The server dates
 // them itself; all others are sent with the time they were given.
 const live = new Map<string, ReviewResponse | Error | null>()
 
-/** Counts as an unreachable server, see isNetworkError. */
-const noAnswer = () => new TypeError('The server did not answer in time')
-
 async function send(entry: LoggedRating): Promise<ReviewResponse> {
   const id = ratingId(entry)
   const reviewedAt = live.has(id) ? undefined : new Date(entry.queuedAt).toISOString()
-  const submit = async (sessionId?: number) => {
-    const limit = new AbortController()
-    const timer = setTimeout(() => limit.abort(), REQUEST_LIMIT_MS)
-    try {
-      return await flashcardsApi.submitReview(entry.cardId, entry.rating, entry.timeTakenMs, sessionId, {
+  // If the server stored it although no answer came, the next attempt has the
+  // same id
+  const submit = (sessionId?: number) =>
+    withTimeLimit((signal) =>
+      flashcardsApi.submitReview(entry.cardId, entry.rating, entry.timeTakenMs, sessionId, {
         clientReviewId: id,
         reviewedAt,
-        signal: limit.signal,
-      })
-    } catch (err) {
-      throw limit.signal.aborted ? noAnswer() : err
-    } finally {
-      clearTimeout(timer)
-    }
-  }
+        signal,
+      }),
+    )
   try {
     return await submit(entry.sessionId ?? undefined)
   } catch (err) {
@@ -308,7 +302,7 @@ async function sendWaiting(force: boolean): Promise<number> {
       removeFromLog([id])
       // The study page offers a retry if it still waits for this one
       if (live.has(id)) live.set(id, err instanceof Error ? err : new Error(String(err)))
-      else toast.error('A rating could not be saved. Its card keeps its old schedule.')
+      else reportLostRating()
     }
   }
 }

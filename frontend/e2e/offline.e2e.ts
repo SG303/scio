@@ -260,6 +260,89 @@ test.describe('the server is unreachable', () => {
     await expect(toast(page)).toContainText('A rating could not be saved')
   })
 
+  test('a rating refused right after leaving is reported', async ({ page }) => {
+    await openDeck(page, 1)
+    await expect(answerCard(page)).toBeVisible()
+    let refuse = () => {}
+    const held = new Promise<void>((resolve) => (refuse = resolve))
+    await page.route('**/review*', async (route) => {
+      await held
+      await route.fulfill({ status: 404, json: { detail: 'Card not found' } })
+    })
+    await rate(page, 'Red Planet', 'Good')
+    await page.getByRole('button', { name: 'Exit session' }).click()
+    await expect(page).toHaveURL('/flashcards/1')
+    refuse()
+    await expect(toast(page)).toHaveText('A rating could not be saved. Its card keeps its old schedule.')
+  })
+
+  test('a rating refused while its card is on screen is reported there only', async ({ page }) => {
+    await openDeck(page, 1)
+    await page.route('**/review*', (route) => route.fulfill({ status: 404, json: { detail: 'Card not found' } }))
+    await rate(page, 'Red Planet', 'Good')
+    await expect(page.getByRole('alert')).toContainText('Save failed')
+    await expect(toast(page)).toHaveCount(0)
+  })
+
+  test.describe('the server never answers when the session ends', () => {
+    // The page notes this in the console, the user sees nothing of it
+    test.use({ allowedErrors: [/Failed to complete (session|old session)/] })
+
+    /** The answer is lost; `reached` says whether the server did it anyway. */
+    const loseAnswer = async (page: Page, reached: boolean) => {
+      const asked = page.waitForRequest('**/complete')
+      await page.route('**/complete', async (route) => {
+        if (reached) await route.fetch()
+      })
+      return async () => {
+        await asked
+        await page.clock.fastForward(15_000)
+      }
+    }
+
+    test('the last card still leads to the summary', async ({ page }) => {
+      const id = await openDeck(page, 2)
+      const giveUp = await loseAnswer(page, true)
+      await rate(page, 'Norway', 'Good')
+      await rate(page, 'Kenya', 'Easy')
+      await expect.poll(async () => (await session(page, id)).completed_at).not.toBeNull()
+      await giveUp()
+      await expect(page.getByRole('heading', { name: 'Session complete' })).toBeVisible()
+      await expect(page.getByRole('img', { name: 'Again 0, Hard 0, Good 1, Easy 1' })).toBeVisible()
+      await expect(page.getByRole('alert')).toHaveCount(0)
+      // Over for good, it is not offered again
+      await page.goto('/flashcards/2/study')
+      await expect(page.getByText('All caught up')).toBeVisible()
+    })
+
+    for (const reached of [true, false]) {
+      test(`Exit leaves (the server ${reached ? 'ended' : 'did not end'} the session)`, async ({ page }) => {
+        await openDeck(page, 1)
+        await rate(page, 'Red Planet', 'Good')
+        await progress(page, '1 reviewed · 2 left')
+        const giveUp = await loseAnswer(page, reached)
+        await page.getByRole('button', { name: 'Exit session' }).click()
+        await giveUp()
+        await expect(page).toHaveURL('/flashcards/1')
+        await expect(page.getByRole('alert')).toHaveCount(0)
+        await page.goto('/flashcards/1/study')
+        if (!reached) await page.getByRole('button', { name: 'Continue Session' }).click()
+        await expect(answerCard(page)).toContainText('third planet')
+      })
+    }
+
+    test('Start Fresh starts a new session', async ({ page }) => {
+      await openDeck(page, 1)
+      await rate(page, 'Red Planet', 'Good')
+      await progress(page, '1 reviewed · 2 left')
+      await page.reload()
+      const giveUp = await loseAnswer(page, true)
+      await page.getByRole('button', { name: 'Start Fresh' }).click()
+      await giveUp()
+      await expect(answerCard(page)).toContainText('third planet')
+    })
+  })
+
   test('another rating for the same card does not count twice while the first is on its way', async ({ page }) => {
     await page.addInitScript(() => {
       Storage.prototype.setItem = () => {

@@ -103,7 +103,8 @@ AGENTS.md.
   again" or, after a confirmation, "Discard". In both cases the rating waits
   and studying goes on. A 400 for a completed session is resent without the
   session; other 4xx (404 deleted card, 409, 422) are permanent and dropped,
-  with the "Save failed" banner if the card is on screen, else with a toast.
+  with the "Save failed" banner if the card is on screen, else (studying went
+  on, or the page was left) with a toast.
   The banner also
   appears if a rating is neither on the server nor stored. A card that comes
   back after a rating without an answer has no previews (buttons show "—").
@@ -111,7 +112,9 @@ AGENTS.md.
   Only `endSession` on the study page completes a session, and never while a
   rating of the session or of a card in its list waits: the page then shows
   "Ratings still to be saved", and Exit just leaves (the session can be
-  resumed that day). A session started without the server has no id, so its
+  resumed that day). Completing has the same 15 s limit as a rating
+  (`lib/timeLimit.ts`); after it the page goes on as without a connection,
+  whether the server completed the session or not. A session started without the server has no id, so its
   ratings count for the schedule and the streak but not for a session.
   How to study (session, resumed session or without the server) is decided
   once per visit; the check for an open session is not repeated afterwards,
