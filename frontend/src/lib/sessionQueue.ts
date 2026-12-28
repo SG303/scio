@@ -1,10 +1,11 @@
+import type { OpenCards } from '@/lib/openCards'
 import { parseApiDate } from '@/lib/utils'
 import type { FlashcardStudy, ReviewResponse } from '@/types'
 
 /**
- * In-session learning loop (Anki-style). The server queue is loaded once;
- * cards still in a learning or relearning step after a rating wait here
- * until they are due and are then shown again in the same session.
+ * In-session learning loop (Anki-style). Cards still in a learning or
+ * relearning step after a rating wait until they are due and are then shown
+ * again in the same session.
  */
 
 export interface WaitingCard {
@@ -77,46 +78,30 @@ export function requeueAfterRating(
 }
 
 /**
- * The session loop as the study page keeps it: the rest of the server
- * queue, learning cards waiting to come back, the card on screen and how
- * often each card was shown.
+ * What the study page keeps of a running session: the card on screen and
+ * counters. Which card comes next is always asked anew (lib/openCards.ts).
  */
 export interface StudyState {
-  queue: FlashcardStudy[]
-  waiting: WaitingCard[]
+  /** null: no card is open */
   current: { card: FlashcardStudy; attempt: number; early: boolean } | null
+  /** How often each card was shown */
   attempts: Record<number, number>
   reviewsDone: number
+  /** Open cards, the one on screen included */
+  remaining: number
 }
 
-export function startStudy(cards: FlashcardStudy[]): StudyState {
-  // The first pick never needs the clock: nothing is waiting yet
-  const first = pickNextCard(cards, [], 0)
+/** Show the next open card; `state` is null at the start of a session. */
+export function showNext(state: StudyState | null, open: OpenCards): StudyState {
+  const { attempts = {}, reviewsDone = 0 } = state ?? {}
+  if (!open.next) return { current: null, attempts, reviewsDone, remaining: 0 }
+  const { card, early } = open.next
+  const attempt = (attempts[card.id] ?? 0) + 1
   return {
-    queue: first?.queue ?? [],
-    waiting: [],
-    current: first ? { card: first.card, attempt: 1, early: false } : null,
-    attempts: first ? { [first.card.id]: 1 } : {},
-    reviewsDone: 0,
-  }
-}
-
-/** After a rating: the next state, or null when the session is done. */
-export function advanceStudy(
-  state: StudyState,
-  requeued: WaitingCard | null,
-  nowMs: number,
-): StudyState | null {
-  const waiting = requeued ? [...state.waiting, requeued] : state.waiting
-  const next = pickNextCard(state.queue, waiting, nowMs)
-  if (!next) return null
-  const attempt = (state.attempts[next.card.id] ?? 0) + 1
-  return {
-    queue: next.queue,
-    waiting: next.waiting,
-    current: { card: next.card, attempt, early: next.early },
-    attempts: { ...state.attempts, [next.card.id]: attempt },
-    reviewsDone: state.reviewsDone + 1,
+    current: { card, attempt, early },
+    attempts: { ...attempts, [card.id]: attempt },
+    reviewsDone,
+    remaining: open.count,
   }
 }
 

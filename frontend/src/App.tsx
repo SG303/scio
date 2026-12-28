@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { LectureDock } from '@/components/lectures/LectureDock'
-import { flushOfflineReviews } from '@/lib/offlineQueue'
+import { flushOfflineReviews, removeOldListCopies } from '@/lib/offlineQueue'
 import { queryKeys } from '@/lib/constants'
 import Dashboard from '@/pages/Dashboard'
 import Documents from '@/pages/Documents'
@@ -46,6 +46,7 @@ function App() {
         queryClient.invalidateQueries({ queryKey: ['subject'] })
       }
     }
+    removeOldListCopies()
     void flush()
     window.addEventListener('online', flush)
     return () => window.removeEventListener('online', flush)

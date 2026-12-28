@@ -494,7 +494,7 @@ export const flashcardsApi = {
     sessionId?: number,
     // clientReviewId makes retries and replays idempotent; reviewedAt (ISO)
     // dates an offline rating back to when it was given
-    extra: { clientReviewId?: string; reviewedAt?: string } = {},
+    extra: { clientReviewId?: string; reviewedAt?: string; signal?: AbortSignal } = {},
   ) =>
     fetchApi<ReviewResponse>(
       sessionId
@@ -508,6 +508,7 @@ export const flashcardsApi = {
           client_review_id: extra.clientReviewId,
           reviewed_at: extra.reviewedAt,
         }),
+        signal: extra.signal,
       }
     ),
   
@@ -537,10 +538,11 @@ export const flashcardsApi = {
       body: JSON.stringify({ deck_id: deckId, deck_ids: deckIds }),
     }),
   
-  completeSession: (sessionId: number, totalTimeMs: number) =>
+  completeSession: (sessionId: number, totalTimeMs: number, signal?: AbortSignal) =>
     fetchApi<StudySession>(`/flashcards/sessions/${sessionId}/complete`, {
       method: 'POST',
       body: JSON.stringify({ total_time_ms: totalTimeMs }),
+      signal,
     }),
   
   getSession: (sessionId: number) =>

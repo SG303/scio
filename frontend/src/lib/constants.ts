@@ -64,6 +64,9 @@ export const studyQueueQueryOptions = {
   gcTime: 0,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
+  // Also asked without a connection: only a failed request leads to the list
+  // on this device, a paused one would wait forever
+  networkMode: 'always',
 } as const
 
 // Whether a session can be resumed must come from the server on every visit:
@@ -71,4 +74,5 @@ export const studyQueueQueryOptions = {
 export const incompleteSessionQueryOptions = {
   staleTime: 0,
   gcTime: 0,
+  networkMode: 'always',
 } as const
