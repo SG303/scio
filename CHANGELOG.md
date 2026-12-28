@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.18.0] - 2026-12-28
+
 ### Fixed
 
 - Studying without a connection: cards you already rated no longer come back
