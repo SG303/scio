@@ -6,10 +6,27 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.21.0] - 2026-12-29
+
 ### Added
 
+- An account with user name and password under Settings → Account. It is
+  optional for now: Scio also opens without signing in. Creating it needs a
+  one-time code from the server.
+- If your sign-in expires, Scio asks for it over the open page. Ratings and
+  lecture notes wait on the device and are sent afterwards.
 - `BACKUP_DIR`: the daily backups of the database can go to another folder, for
   example on another device. Without it, nothing changes.
+
+### Changed
+
+- Scio can no longer be shown inside other websites, and ignores
+  `X-Forwarded-*` headers. `FORWARDED_ALLOW_IPS` has no use any more.
+
+### Upgrade notes
+
+- To create the account, follow "Account" in the README. Then sign in once on
+  every device on which you study: a later version will require it.
 
 ## [v0.20.0] - 2026-12-29
 
