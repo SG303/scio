@@ -36,7 +36,8 @@ def test_cli_and_explicit_dev_origins_still_work():
         client.post("/api/does-not-exist", headers={"Sec-Fetch-Site": "cross-site"}).status_code
         == 403
     )
-    assert client.get("/api/health", headers={"Origin": "https://evil.invalid"}).status_code == 200
+    foreign_read = client.get("/api/does-not-exist", headers={"Origin": "https://evil.invalid"})
+    assert foreign_read.status_code == 404
 
 
 def test_cors_wildcard_does_not_enable_foreign_writes(monkeypatch):

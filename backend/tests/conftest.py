@@ -1,6 +1,8 @@
 """Shared fixtures and helpers for the Scio backend test suite."""
 
+import os
 import sys
+import tempfile
 from datetime import timezone
 from pathlib import Path
 
@@ -9,6 +11,11 @@ import pytest
 # Make `app` importable regardless of where pytest is invoked from
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_ROOT))
+
+# The app opens its own database when a test calls it over HTTP: never the one
+# of a developer in backend/data
+_directory = tempfile.TemporaryDirectory(prefix="scio-tests-")
+os.environ["DATABASE_PATH"] = f"{_directory.name}/scio.db"
 
 from app.services import study_day  # noqa: E402
 

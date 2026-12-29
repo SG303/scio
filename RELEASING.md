@@ -22,7 +22,7 @@ do not change existing tags or published release artifacts.
   `MAJOR`: incompatible changes starting at 1.0. Before 1.0, incompatible
   changes require a new minor version and an explicit upgrade note.
 - The authoritative app version is `backend/app/VERSION`; FastAPI reads it
-  directly (visible at `/docs`). `frontend/package.json` and both root version
+  directly (visible at `/api/health`). `frontend/package.json` and both root version
   fields in `frontend/package-lock.json` must match. The release script updates
   these files together; do not maintain their versions separately by hand.
 - This process starts from **0.6.0**, already documented in the changelog.
@@ -66,8 +66,9 @@ not authorize a release.
    ./scripts/docker-smoke.sh
    ```
 
-   The smoke test builds the image, starts it without API keys and volumes, and
-   checks the health endpoint, the app version, and the web page. The browser
+   The smoke test builds the image and starts it without API keys: once as it is,
+   checking health, the app version and the web page, and once hardened like the
+   Compose template, checking that it saves and keeps its data. The browser
    tests and the image comparison are described in [AGENTS.md](AGENTS.md).
 4. Open the app with the prepared version and verify the affected workflows.
    Do not run paid AI generation without a corresponding request. Add a
@@ -114,9 +115,10 @@ a specific release:
 2. Check out the release tag (`git fetch origin --tags`,
    `git switch --detach vX.Y.Z`), then run `docker compose up -d --build`.
    Keep local Compose and environment files. Migrations run automatically
-   on startup.
+   on startup, after a copy of the database (`data/backups/scio-before-*.db`,
+   see README.md, "Backups").
 3. Open the app: visit the Dashboard, an existing subject, and a deck; verify
-   existing notes and images. `/docs` shows the installed app version.
+   existing notes and images. `/api/health` shows the installed app version.
 
 Alternatively, replace `build: .` in the local Compose file with
 `image: ghcr.io/sg303/scio:X.Y.Z` (`vX.Y.Z` up to 0.15.0), then run

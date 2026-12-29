@@ -9,18 +9,12 @@ This script is for adding to an existing database.
 import os
 import sqlite3
 
-# Determine database path
-if os.path.exists("/app/data"):
-    DATABASE_PATH = "/app/data/scio.db"
-else:
-    DATABASE_PATH = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data", "scio.db"
-    )
+from app.config import get_settings
 
 
 def migrate(db_path: str = None):
     """Create subjects table and add subject_id columns if they don't exist."""
-    db_path = db_path or DATABASE_PATH
+    db_path = db_path or get_settings().database_path
     print(f"Using database: {db_path}")
 
     if not os.path.exists(db_path):

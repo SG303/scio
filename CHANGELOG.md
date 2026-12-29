@@ -6,6 +6,35 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.19.0] - 2026-12-29
+
+### Added
+
+- Scio copies the database before a new version changes it. The 3 newest of
+  these copies are kept next to the daily backups.
+- The Compose template runs Scio without root, with a read-only file system and
+  without special rights.
+
+### Changed
+
+- The health check notices when the database does not respond (`503`).
+  `/api/health` now answers `{"status": "ok", "version": "X.Y.Z"}`.
+- Scio does not start if it cannot save to its folders, and its log says how to
+  fix that. Before, it started and every save failed.
+- Backups are checked more thoroughly, and one that fails halfway (for example
+  on a full disk) no longer leaves an incomplete file behind.
+
+### Fixed
+
+- Three older database migrations ignored `DATABASE_PATH`. This never affected
+  the Docker image.
+
+### Upgrade notes
+
+- Nothing to do: existing installations keep running as root. To run yours
+  without root, follow "Running without root" in the README. Do not copy the new
+  lines of the Compose template before that.
+
 ## [v0.18.0] - 2026-12-28
 
 ### Fixed

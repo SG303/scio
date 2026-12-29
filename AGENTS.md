@@ -64,7 +64,7 @@ and shared constants in `src/lib/constants.ts`, generated shadcn code in
 | Browser tests | `cd frontend && npm run test:e2e` (once before: `npx playwright install --only-shell chromium`) |
 | Image comparison | `cd frontend && npm run test:visual` (needs Docker; only for changes that can affect how the frontend looks, including dependency updates) |
 | Release metadata | `python3 scripts/release.py check` and `python3 -m unittest discover -s scripts -p 'test_*.py'` |
-| Docker smoke test | `./scripts/docker-smoke.sh` builds and starts the image without API keys (only for Dockerfile/Compose changes and before releases) |
+| Docker smoke test | `./scripts/docker-smoke.sh` builds the image and starts it without API keys, also hardened like the Compose template (only for Dockerfile/Compose changes and before releases) |
 | Shell scripts | `shellcheck scripts/*.sh && shfmt -d scripts/*.sh` (only when they change) |
 
 **Never commit while one of these checks is red.** In addition, the owner
@@ -108,6 +108,9 @@ tests at real data or a real AI.
    objects explicitly.
 4. Existing user databases are sacred: never "simplify" migrations with
    `DROP`/`RENAME` on data tables.
+5. The first start of a version copies the database first
+   (`services/startup.py`). A migration that changes data but adds no table or
+   column must be made known there, or a failed copy would not stop the start.
 
 ## Conventions
 
@@ -164,7 +167,7 @@ Never break these; the reasons are in
 - The service worker never caches `/api/**`.
 - Exam objectives stay freely deselectable in the wizard; do not force them.
 
-Before you change scheduling, practice mode or problem cards, generation progress, offline study or the PWA, SQLite
+Before you change the startup or the container user, scheduling, practice mode or problem cards, generation progress, offline study or the PWA, SQLite
 settings, menus and subjects, the Claude or ChatGPT subscription, the
 OpenRouter key, templates, exam objectives, lectures, chapter splitting, card explanations
 or the cross-origin protection, read the matching section of
@@ -188,6 +191,18 @@ or the cross-origin protection, read the matching section of
 
 ## Deviations from baseline
 
+Entries marked *(fixed)* are exceptions from fixed rules of the app standard,
+approved on 2026-12-29.
+
+- app-standard, database *(fixed)*: SQLAlchemy and idempotent migrations at
+  every start instead of plain SQL and `user_version`, because they work and a
+  rewrite brings nothing. The version that last ran them is in the settings
+  table.
+- app-standard, foreign keys *(fixed)*: `foreign_keys` stays off, because
+  existing data may contain dangling references; deletes check them in code.
+- app-standard, configuration and data: `DATABASE_PATH`, `UPLOADS_PATH` and
+  three folders next to the Compose file instead of `DATA_DIR` and one volume,
+  so existing installations keep working.
 - `tool-canon`: the Python scripts in `scripts/` have no third-party
   dependencies, are tested with `unittest` and are not covered by the
   backend's uv project or ruff.
