@@ -47,8 +47,10 @@ import type {
   ClaudeStatus,
   ChatGPTStatus,
   Lecture,
-  LectureListItem
+  LectureListItem,
+  SessionInfo
 } from '@/types'
+import { forgetSession, gate, rememberSession } from '@/lib/session'
 
 const API_BASE = '/api'
 
@@ -58,11 +60,19 @@ const API_BASE = '/api'
  */
 export class ApiError extends Error {
   status: number
+  /** Stable name of the error, if the server gives one */
+  code?: string
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
+}
+
+/** The sign-in expired and the server did nothing with the request. */
+export function isSignedOut(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'not_signed_in'
 }
 
 /**
@@ -91,24 +101,83 @@ export function formatErrorDetail(detail: unknown): string {
   return typeof detail === 'string' ? detail : ''
 }
 
-async function fetchApi<T>(
-  endpoint: string,
-  options?: RequestInit
-): Promise<T> {
-  const response = await fetch(`${API_BASE}${endpoint}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers,
-    },
-  })
+/** After this many refusals in a row something is wrong that signing in does not solve. */
+const MAX_REFUSALS = 5
 
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'An error occurred' }))
-    throw new ApiError(formatErrorDetail(error.detail) || 'Request failed', response.status)
+interface RequestOptions extends RequestInit {
+  /**
+   * What to do when the sign-in has expired (see lib/sessionGate.ts): `wait`
+   * for the user to sign in and send it again, or `fail` at once. Default:
+   * reading fails, everything else waits.
+   */
+  signedOut?: 'wait' | 'fail'
+}
+
+/** The only place that talks to the server. Throws an ApiError unless it says ok. */
+async function request(endpoint: string, options: RequestOptions = {}, failure = 'Request failed'): Promise<Response> {
+  const { signedOut = options.method ? 'wait' : 'fail', ...init } = options
+  for (let refusals = 1; ; refusals++) {
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+      ...init,
+      // Tells the server that this version keeps a rating it refuses with 401
+      headers: { 'X-Scio-Client': __APP_VERSION__, ...init.headers },
+    })
+    if (response.ok) return response
+
+    const error = await response.json().catch(() => ({ detail: failure }))
+    if (error?.code !== 'not_signed_in') {
+      throw new ApiError(formatErrorDetail(error?.detail) || failure, response.status, error?.code)
+    }
+    if (refusals < MAX_REFUSALS) {
+      if (await gate.check()) continue
+      if (signedOut === 'wait' && (await gate.waitForSignIn())) continue
+    }
+    gate.noticed()
+    throw new ApiError('Not done: you are not signed in any more.', response.status, error.code)
   }
+}
 
+async function fetchApi<T>(endpoint: string, options?: RequestOptions): Promise<T> {
+  const response = await request(endpoint, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+  }, 'An error occurred')
   return response.json()
+}
+
+/** Signing in and the account. Never waits for a sign-in itself. */
+const authRequest = async (endpoint: string, method: string, data?: unknown): Promise<SessionInfo> => {
+  const info = await fetchApi<SessionInfo>(`/auth${endpoint}`, {
+    method,
+    signedOut: 'fail',
+    body: data === undefined ? undefined : JSON.stringify(data),
+  })
+  rememberSession(info)
+  return info
+}
+
+export const authApi = {
+  setUp: async (data: { code: string; username: string; password: string }) => {
+    const info = await authRequest('/setup', 'POST', data)
+    gate.signedIn()
+    return info
+  },
+
+  signIn: async (data: { username: string; password: string }) => {
+    const info = await authRequest('/login', 'POST', data)
+    gate.signedIn()
+    return info
+  },
+
+  signOut: async () => {
+    await request('/auth/logout', { method: 'POST', signedOut: 'fail' })
+    forgetSession(await fetchApi<SessionInfo>('/auth/session'))
+  },
+
+  changePassword: (data: { current: string; password: string }) =>
+    authRequest('/password', 'POST', data),
+
+  signOutOthers: () => authRequest('/sessions/others', 'DELETE'),
 }
 
 // P6.2: generation progress tracking
@@ -239,16 +308,7 @@ export const documentsApi = {
     formData.append('doc_type', docType)
     formData.append('file', file)
 
-    const response = await fetch(`${API_BASE}/documents/upload`, {
-      method: 'POST',
-      body: formData,
-    })
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Upload failed' }))
-      throw new Error(error.detail || 'Upload failed')
-    }
-
+    const response = await request('/documents/upload', { method: 'POST', body: formData }, 'Upload failed')
     return response.json() as Promise<Document>
   },
   
@@ -407,13 +467,11 @@ export const flashcardsApi = {
 
   // P6.1: export a deck as Anki .apkg or CSV — triggers a browser download
   exportDeck: async (deckId: number, format: 'apkg' | 'csv', deckTitle: string) => {
-    const response = await fetch(`${API_BASE}/flashcards/decks/${deckId}/export?format=${format}`, {
-      method: 'POST',
-    })
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Export failed' }))
-      throw new Error(error.detail || 'Export failed')
-    }
+    const response = await request(
+      `/flashcards/decks/${deckId}/export?format=${format}`,
+      { method: 'POST' },
+      'Export failed',
+    )
     const blob = await response.blob()
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -429,14 +487,11 @@ export const flashcardsApi = {
   importCards: async (deckId: number, file: File): Promise<ImportCardsResult> => {
     const formData = new FormData()
     formData.append('file', file)
-    const response = await fetch(`${API_BASE}/flashcards/decks/${deckId}/import`, {
-      method: 'POST',
-      body: formData,
-    })
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Import failed' }))
-      throw new Error(error.detail || 'Import failed')
-    }
+    const response = await request(
+      `/flashcards/decks/${deckId}/import`,
+      { method: 'POST', body: formData },
+      'Import failed',
+    )
     return response.json()
   },
 
@@ -502,6 +557,8 @@ export const flashcardsApi = {
         : `/flashcards/cards/${cardId}/review`,
       {
         method: 'POST',
+        // The rating is safe on this device, so studying never waits
+        signedOut: 'fail',
         body: JSON.stringify({
           rating,
           time_taken_ms: timeTakenMs,
@@ -513,7 +570,8 @@ export const flashcardsApi = {
     ),
   
   getIncompleteSession: (deckId: number) =>
-    fetchApi<IncompleteSessionInfo>(`/flashcards/decks/${deckId}/incomplete-session`),
+    // Waits: the answer decides how to study
+    fetchApi<IncompleteSessionInfo>(`/flashcards/decks/${deckId}/incomplete-session`, { signedOut: 'wait' }),
 
   // Mixed study session across several decks
   getMixedStudyQueue: (deckIds: number[], sessionId?: number) =>
@@ -522,7 +580,9 @@ export const flashcardsApi = {
     ),
 
   getMixedIncompleteSession: (deckIds: number[]) =>
-    fetchApi<IncompleteSessionInfo>(`/flashcards/incomplete-session?${deckIdsQuery(deckIds)}`),
+    fetchApi<IncompleteSessionInfo>(`/flashcards/incomplete-session?${deckIdsQuery(deckIds)}`, {
+      signedOut: 'wait',
+    }),
 
   // Practice (read-only): one or more decks, never changes the schedule
   getPracticeCounts: (deckIds: number[]) =>
@@ -541,6 +601,7 @@ export const flashcardsApi = {
   completeSession: (sessionId: number, totalTimeMs: number, signal?: AbortSignal) =>
     fetchApi<StudySession>(`/flashcards/sessions/${sessionId}/complete`, {
       method: 'POST',
+      signedOut: 'fail', // can be resumed later that day
       body: JSON.stringify({ total_time_ms: totalTimeMs }),
       signal,
     }),
@@ -622,9 +683,11 @@ export const lecturesApi = {
   get: (id: number) =>
     fetchApi<Lecture>(`/lectures/${id}`),
 
-  update: (id: number, data: { title?: string; content?: string }) =>
+  /** `autosave`: the text is safe on this device, so typing is not interrupted. */
+  update: (id: number, data: { title?: string; content?: string }, { autosave = false } = {}) =>
     fetchApi<Lecture>(`/lectures/${id}`, {
       method: 'PATCH',
+      signedOut: autosave ? 'fail' : 'wait',
       body: JSON.stringify(data),
     }),
 
@@ -643,14 +706,11 @@ export const lecturesApi = {
   uploadImage: async (id: number, file: File) => {
     const formData = new FormData()
     formData.append('file', file)
-    const response = await fetch(`${API_BASE}/lectures/${id}/images`, {
-      method: 'POST',
-      body: formData,
-    })
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({ detail: 'Image upload failed' }))
-      throw new ApiError(formatErrorDetail(error.detail) || 'Image upload failed', response.status)
-    }
+    const response = await request(
+      `/lectures/${id}/images`,
+      { method: 'POST', body: formData },
+      'Image upload failed',
+    )
     return (await response.json() as { url: string }).url
   },
 }

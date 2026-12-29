@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 import os
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.auth_middleware import AuthMiddleware
 from app.config import get_settings
 from app.database import async_session, init_db
 from app.migrations.add_document_chapters import migrate as migrate_document_chapters
@@ -45,8 +47,9 @@ from app.routers import (
     tests,
 )
 from app.routers.ai_models import seed_default_models
+from app.routers.auth import router as auth_router
 from app.routers.settings import router as settings_router
-from app.services import claude_cli, db_backup, startup
+from app.services import auth, claude_cli, db_backup, startup
 
 settings = get_settings()
 VERSION = Path(__file__).with_name("VERSION").read_text().strip()
@@ -87,6 +90,7 @@ async def lifespan(app: FastAPI):
     # Seed default AI models
     async with async_session() as db:
         await seed_default_models(db)
+        await auth.prepare_setup(db, settings.database_path)
 
     backup_task = asyncio.create_task(_backup_loop())
     try:
@@ -107,6 +111,15 @@ app = FastAPI(
     version=VERSION,
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(auth.AuthError)
+async def auth_error(request: Request, error: auth.AuthError) -> JSONResponse:
+    return JSONResponse({"detail": error.message, "code": error.code}, status_code=error.status)
+
+
+# Innermost: a request from another site is refused before its session is read
+app.add_middleware(AuthMiddleware)
 
 # CORS middleware - configurable via ALLOWED_ORIGINS env var
 # Parse comma-separated origins, or allow all if "*" is specified
@@ -129,19 +142,26 @@ async def protect_mutations(request: Request, call_next):
     """CORS alone does not block cross-origin form submissions."""
     if request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
-        same_origin = str(request.base_url).rstrip("/")
+        # The host only: a proxy that ends HTTPS keeps it, the scheme is lost
+        same_host = origin is not None and urlsplit(origin).netloc == request.headers.get("host")
         if (
             origin is not None
-            and origin != same_origin
+            and not same_host
             and origin not in [o for o in cors_origins if o != "*"]
         ) or (origin is None and request.headers.get("sec-fetch-site") == "cross-site"):
             return JSONResponse(
                 status_code=403, content={"detail": "Cross-origin writes are not allowed"}
             )
-    return await call_next(request)
+    response = await call_next(request)
+    # No other site may show Scio in a frame and trick a click on a hidden button
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    return response
 
 
 # Include API routers
+app.include_router(auth_router)
 app.include_router(documents.router)
 app.include_router(ai_models.router)
 app.include_router(tests.router)

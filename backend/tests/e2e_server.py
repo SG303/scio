@@ -2,7 +2,8 @@
 
 Runs the real app on an empty database in a temporary directory, serves the
 built frontend from the same origin (like the Docker image) and adds
-POST /e2e/reset, which puts the sample data back before every test. Uses no
+POST /e2e/reset, which puts the sample data back before every test, and
+POST /e2e/auth for the sign-in. Uses no
 API key and reads no .env file; every outgoing request fails.
 
 Usage (from frontend/): uv run --project ../backend python ../backend/tests/e2e_server.py PORT
@@ -19,6 +20,10 @@ DIST = BACKEND.parent / "frontend" / "dist"
 
 # Half a minute before NOW in frontend/e2e/fixtures.ts (a Wednesday).
 NOW = datetime(2026, 3, 11, 10, 0, tzinfo=timezone.utc)
+
+
+# Of the invented account "demo"
+PASSWORD = "demo-password"
 
 
 def isolate(data_dir: str) -> None:
@@ -338,10 +343,14 @@ async def seed(db) -> None:
 
 def build_app():
     from fastapi.responses import FileResponse
+    from sqlalchemy import delete
 
+    from app.config import get_settings
     from app.database import Base, async_session, engine
     from app.main import app
-    from app.services import openrouter
+    from app.models import AuthSession, User
+    from app.services import auth, openrouter
+    from app.services.passwords import Attempts, hash_password
 
     freeze_clock()
 
@@ -362,9 +371,27 @@ def build_app():
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
             await conn.run_sync(Base.metadata.create_all)
+        auth.SIGN_IN_REQUIRED = False
+        auth.attempts = Attempts()
         async with async_session() as db:
             await seed(db)
+            await auth.prepare_setup(db, get_settings().database_path)
         return {"ok": True}
+
+    @app.post("/e2e/auth")
+    async def set_auth(
+        required: bool | None = None, account: bool = False, expire: bool = False
+    ) -> dict[str, str]:
+        """Require signing in, create the account demo, end all sessions; the setup code."""
+        if required is not None:
+            auth.SIGN_IN_REQUIRED = required
+        async with async_session() as db:
+            if account:
+                db.add(User(id=1, username="demo", password_hash=await hash_password(PASSWORD)))
+            if expire:
+                await db.execute(delete(AuthSession))
+            await db.commit()
+        return {"code": auth.setup_code._code or ""}
 
     # Looked up by name, so a request never reaches any other file
     files = {file.relative_to(DIST).as_posix(): file for file in DIST.rglob("*") if file.is_file()}

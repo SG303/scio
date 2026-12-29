@@ -15,8 +15,9 @@ Keep this file and [docs/architecture.md](docs/architecture.md) current.
 
 **Key constraints:**
 
-- **Single-user project.** No auth, no multi-user features: intended, not
-  forgotten. Do not add login or user management.
+- **Single-user project.** One account, no multi-user features: intended, not
+  forgotten. Do not add user management. Signing in is optional until the
+  owner explicitly says otherwise (`SIGN_IN_REQUIRED` in `services/auth.py`).
 - The owner is **not a developer**: results must be verifiable by clicking in
   the UI, not through command-line output.
 - Every OpenRouter call **costs the owner real money**. Build generation logic
@@ -134,7 +135,7 @@ tests at real data or a real AI.
 Never break these; the reasons are in
 [docs/architecture.md](docs/architecture.md).
 
-- Do not add auth/multi-user, add dependencies without need, edit
+- Do not add multi-user features, add dependencies without need, edit
   `components/ui/` by hand, change SM-2 constants without new tests, or move
   to another database system.
 - **Answer keys:** discard invalid `correct_answer` indices with
@@ -162,12 +163,17 @@ Never break these; the reasons are in
   check. Notes are never deleted implicitly.
 - **Chapter splitting:** the AI never sees the whole book, and nothing is
   saved before the owner confirms the preview.
+- **Signing in:** never set `SIGN_IN_REQUIRED` without the owner's explicit
+  OK. New API routes are closed by themselves; only `OPEN_ROUTES` in
+  `auth_middleware.py` are not. All requests of the frontend go through
+  `request()` in `services/api.ts`, and nothing in the background opens the
+  sign-in sheet. Never log the setup code, a password or a token.
 - **Cross-origin writes:** keep the Origin check on API mutations; `*` in
   `ALLOWED_ORIGINS` only enables CORS reads.
 - The service worker never caches `/api/**`.
 - Exam objectives stay freely deselectable in the wizard; do not force them.
 
-Before you change the startup or the container user, scheduling, practice mode or problem cards, generation progress, offline study or the PWA, SQLite
+Before you change the startup or the container user, signing in, scheduling, practice mode or problem cards, generation progress, offline study or the PWA, SQLite
 settings, menus and subjects, the Claude or ChatGPT subscription, the
 OpenRouter key, templates, exam objectives, lectures, chapter splitting, card explanations
 or the cross-origin protection, read the matching section of
@@ -203,6 +209,8 @@ approved on 2026-12-29.
   table.
 - app-standard, foreign keys *(fixed)*: `foreign_keys` stays off, because
   existing data may contain dangling references; deletes check them in code.
+- app-standard, login *(fixed)*: the setup code is next to the database
+  (`DATABASE_PATH`) instead of in `DATA_DIR`.
 - app-standard, configuration and data: `DATABASE_PATH`, `UPLOADS_PATH` and
   three folders next to the Compose file instead of `DATA_DIR` and one volume,
   so existing installations keep working.

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     Date,
     DateTime,
@@ -326,3 +327,27 @@ class StudySession(Base):
     reviews = relationship(
         "FlashcardReview", back_populates="session", cascade="all, delete-orphan"
     )
+
+
+class User(Base):
+    """The one account. The fixed ID lets only one of two setups win."""
+
+    __tablename__ = "users"
+    __table_args__ = (CheckConstraint("id = 1", name="ck_users_single"),)
+
+    id = Column(Integer, primary_key=True)
+    username = Column(String(32), nullable=False)
+    password_hash = Column(Text, nullable=False)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    last_login_at = Column(DateTime, nullable=True)
+
+
+class AuthSession(Base):
+    """A signed-in browser. The ID is the SHA-256 of the token in its cookie."""
+
+    __tablename__ = "auth_sessions"
+
+    id = Column(String(64), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    expires_at = Column(DateTime, nullable=False)

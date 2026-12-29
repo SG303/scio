@@ -338,6 +338,68 @@ describe('flushOfflineReviews', () => {
   })
 })
 
+describe('after the sign-in expired (401)', () => {
+  const signedOut = () => new ApiError('Not done', 401, 'not_signed_in')
+  const rating = (cardId: number, clientReviewId: string) => ({
+    cardId,
+    rating: 3 as const,
+    timeTakenMs: 1000,
+    sessionId: 5,
+    clientReviewId,
+    ratedAt: Date.now(),
+  })
+  let gate: typeof import('./session').gate
+
+  beforeEach(async () => {
+    ;({ gate } = await import('./session'))
+  })
+
+  it('keeps a rating given right now and asks to sign in once', async () => {
+    submitReview.mockRejectedValue(signedOut())
+    expect(await queue.saveRating(rating(7, 'a'))).toEqual({ status: 'queued', offline: false })
+    expect(gate.getState().asking).toBe(true)
+    gate.later()
+
+    expect(await queue.saveRating(rating(8, 'b'))).toEqual({ status: 'queued', offline: false })
+    expect(gate.getState().asking).toBe(false)
+    expect(queue.getPendingReviewCount()).toBe(2)
+    expect(showError).not.toHaveBeenCalled()
+  })
+
+  it('never opens the sheet for older ratings, and never gives them up', async () => {
+    submitReview.mockRejectedValue(signedOut())
+    await queue.saveRating(rating(7, 'a'))
+    gate.signedIn()
+    for (let i = 0; i <= queue.MAX_SYNC_ATTEMPTS; i++) expect(await queue.flushOfflineReviews()).toBe(0)
+    expect(gate.getState().asking).toBe(false)
+    expect(queue.getStuckReviewCount()).toBe(0)
+    expect(queue.getPendingReviewCount()).toBe(1)
+  })
+
+  it('sends them in order after signing in, also after a second expiry', async () => {
+    submitReview.mockRejectedValue(signedOut())
+    await queue.saveRating(rating(7, 'a'))
+    await queue.saveRating(rating(8, 'b'))
+    submitReview.mockReset()
+    submitReview.mockImplementationOnce(async (id: number, given: number) => ok(id, given))
+    submitReview.mockRejectedValueOnce(signedOut())
+    expect(await queue.flushOfflineReviews()).toBe(1)
+    expect(queue.getPendingReviewCount()).toBe(1)
+
+    expect(submitReview.mock.calls.map((call) => call[4].clientReviewId)).toEqual(['a', 'b'])
+    serverWorks()
+    expect(await queue.flushOfflineReviews()).toBe(1)
+    expect(submitReview.mock.calls.map((call) => call[4].clientReviewId)).toEqual(['b'])
+    expect(queue.getPendingReviewCount()).toBe(0)
+  })
+
+  it('lets a stored list start without the server', () => {
+    const list = { seq: 1, cards: [card(7)] }
+    expect(queue.canStartOfflineStudy(signedOut(), list)).toBe(true)
+    expect(queue.canStartOfflineStudy(new ApiError('Forbidden', 401), list)).toBe(false)
+  })
+})
+
 describe('study lists', () => {
   it('are stored as the server sent them, also after ratings', async () => {
     const cards = [card(7), card(8)]

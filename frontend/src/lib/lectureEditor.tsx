@@ -86,7 +86,17 @@ export function useLectureEditor() {
 
 export type LectureDraft = { title: string; content: string }
 
-const draftKey = (id: number) => `scio-lecture-draft:${id}`
+const DRAFT_PREFIX = 'scio-lecture-draft:'
+const draftKey = (id: number) => `${DRAFT_PREFIX}${id}`
+
+/** Whether changes to any lecture wait on this device. */
+export function hasDrafts(): boolean {
+  try {
+    return Object.keys(localStorage).some((key) => key.startsWith(DRAFT_PREFIX))
+  } catch {
+    return false
+  }
+}
 
 export function readDraft(id: number): LectureDraft | null {
   try {

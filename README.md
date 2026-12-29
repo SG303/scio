@@ -13,6 +13,7 @@
 - [Features](#features)
 - [Quick Start](#quick-start)
 - [Usage](#usage)
+- [Account](#account)
 - [Configuration](#configuration)
 - [Releases and updates](#releases-and-updates)
 - [Development](#development)
@@ -88,10 +89,8 @@ Firefox 128 or newer.
 
 #### Behind a reverse proxy (Traefik, nginx, Caddy)
 
-The proxy must preserve the public `Host` header (Traefik does by default) and send
-`X-Forwarded-Proto`. The image trusts that header (`FORWARDED_ALLOW_IPS=*`), so writes from
-`https://your.domain` are accepted. If port 8001 is also reachable directly, set
-`FORWARDED_ALLOW_IPS` to your proxy's IP or CIDR in `docker-compose.yml`.
+The proxy must preserve the public `Host` header (Traefik does by default). Nothing else is
+needed; `X-Forwarded-*` headers are ignored.
 
 ## Usage
 
@@ -136,6 +135,34 @@ After submission, see:
 - Your score and performance summary
 - Each question with correct/incorrect indicators
 - AI-generated explanations for answers
+
+## Account
+
+Scio has one account. For now it is optional: Scio also opens without signing in,
+and says so under **Settings → Account**. A later version will require it.
+
+1. Read the one-time code on the server. It is only in this file, never in the log,
+   and the file disappears once the account exists:
+
+   ```bash
+   docker compose exec scio cat /app/data/setup-code
+   ```
+
+2. Open **Settings → Account** and create the account with the code, a user name and a
+   password of at least 10 characters.
+3. Sign in once on every device. You stay signed in as long as you open Scio there at
+   least every 90 days.
+
+Forgot the password? This sets a new one, shows it and signs out every device:
+
+```bash
+docker compose exec scio python -m app.tools.reset_password
+```
+
+If the sign-in expires while a page is open, Scio asks for it over that page. Flashcard
+ratings and lecture notes wait on the device meanwhile. Restoring an old backup of the
+database also restores the password and the sign-ins of that time. Signing in does not
+make Scio fit for the open internet: keep it in your private network.
 
 ## Configuration
 
@@ -284,6 +311,10 @@ scio/
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
+| `/api/auth/session` | GET | Whether this browser is signed in |
+| `/api/auth/setup`, `/api/auth/login`, `/api/auth/logout` | POST | Create the account / sign in / sign out |
+| `/api/auth/password` | POST | Change the password |
+| `/api/auth/sessions/others` | DELETE | Sign out all other devices |
 | `/api/health` | GET | Health check: status and version, `503` if the database does not respond |
 | `/api/documents` | GET, POST | List / create documents |
 | `/api/documents/{id}` | GET, PUT, DELETE | Get / update / delete a document |

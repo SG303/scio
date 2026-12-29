@@ -1,6 +1,8 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { Loader2, CloudOff, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { gate } from '@/lib/session'
+import { isSignedOut } from '@/services/api'
 import { EmptyState } from '@/components/EmptyState'
 
 type QueryStateProps = {
@@ -27,11 +29,27 @@ export function QueryState({
   emptyMessage,
   children,
 }: QueryStateProps) {
+  // Only a page that has nothing else to show opens the sheet by itself
+  const signedOut = isSignedOut(error)
+  useEffect(() => {
+    if (signedOut) gate.remind()
+  }, [signedOut])
+
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center" role="status" aria-label="Loading">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
+    )
+  }
+
+  if (signedOut) {
+    return (
+      <EmptyState
+        title="You are not signed in"
+        description="This page loads as soon as you sign in again."
+        action={<Button onClick={() => gate.ask()}>Sign in</Button>}
+      />
     )
   }
 
