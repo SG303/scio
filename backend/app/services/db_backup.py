@@ -5,12 +5,13 @@ Backups live in a "backups" folder next to the configured database file
 Creation uses stdlib sqlite3's Connection.backup(), which yields a
 consistent snapshot even while other connections write, and runs in a
 worker thread so the event loop is never blocked. Every backup is
-verified with PRAGMA quick_check before it counts as successful.
+verified with PRAGMA integrity_check before it counts as successful.
 """
 
 import asyncio
 import logging
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,6 +26,7 @@ RETENTION_KEEP = 14
 BACKUP_DIR_NAME = "backups"
 BACKUP_FILE_PREFIX = "scio-backup-"
 BACKUP_FILE_SUFFIX = ".db"
+PARTIAL_SUFFIX = ".partial"
 
 
 def get_backup_dir(database_path: str) -> Path:
@@ -75,21 +77,39 @@ def _create_backup_sync(database_path: str) -> Path:
     backup_dir = get_backup_dir(database_path)
     backup_dir.mkdir(parents=True, exist_ok=True)
     target_path = _unique_target_path(backup_dir, datetime.now(timezone.utc))
+    write_copy(database_path, target_path)
+    return target_path
 
+
+def write_copy(database_path: str, target_path: Path) -> None:
+    """Write a checked copy of the database to `target_path`, or raise.
+
+    The file only gets its name once it is complete, so a copy that failed
+    (e.g. disk full) is never taken for a backup and leaves nothing behind.
+    """
+    partial = target_path.with_name(f"{target_path.name}{PARTIAL_SUFFIX}")
     # Connect to an existing DB: the main DB is written live by the app,
     # so a plain file copy would risk a torn snapshot. Connection.backup()
     # produces an online-consistent copy instead (WAL handled internally).
-    source = sqlite3.connect(source_path)
-    target = sqlite3.connect(target_path)
     try:
-        source.backup(target)
-        check = target.execute("PRAGMA quick_check").fetchone()[0]
-        if check != "ok":
-            raise RuntimeError(f"Backup integrity check failed: {check}")
-    finally:
-        target.close()
-        source.close()
-    return target_path
+        with (
+            closing(sqlite3.connect(database_path)) as source,
+            closing(sqlite3.connect(partial)) as target,
+        ):
+            source.backup(target)
+            check = target.execute("PRAGMA integrity_check").fetchone()[0]
+            if check != "ok":
+                raise RuntimeError(f"Backup integrity check failed: {check}")
+        partial.replace(target_path)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+
+
+def remove_partial_copies(database_path: str) -> None:
+    """At startup, while no copy is running: remove what a killed one left."""
+    for leftover in get_backup_dir(database_path).glob(f"scio-*{PARTIAL_SUFFIX}*"):
+        leftover.unlink(missing_ok=True)
 
 
 async def create_backup(database_path: str) -> dict:

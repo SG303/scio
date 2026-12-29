@@ -61,8 +61,15 @@ COPY backend/app ./app
 # Copy built frontend from previous stage
 COPY --from=frontend-builder /app/frontend/dist /app/static
 
-# Create directories for data and uploads
-RUN mkdir -p /app/data /app/uploads /app/claude
+# Directories for data and uploads, and a user without special rights for them.
+# The image still starts as root, because folders of existing installations
+# belong to root; the Compose template selects the user (see README.md,
+# "Running without root").
+RUN groupadd --gid 1000 scio \
+    && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /app/claude \
+        --shell /usr/sbin/nologin scio \
+    && mkdir -p /app/data /app/uploads /app/claude \
+    && chown scio:scio /app/data /app/uploads /app/claude
 
 # Trust X-Forwarded-Proto/-For from any peer so the same-origin check on API
 # writes sees the public https scheme behind a reverse proxy (Traefik, nginx,
@@ -72,9 +79,10 @@ ENV FORWARDED_ALLOW_IPS=*
 # Expose port
 EXPOSE 8000
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import httpx; httpx.get('http://localhost:8000/api/health')" || exit 1
+# Health check: /api/health answers 503 when the database does not respond.
+# The start period leaves time to copy a large database before an update.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --start-interval=2s --retries=3 \
+    CMD ["python", "-c", "import http.client, sys; c = http.client.HTTPConnection('127.0.0.1', 8000, timeout=8); c.request('GET', '/api/health'); sys.exit(c.getresponse().status != 200)"]
 
 # Run the application
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

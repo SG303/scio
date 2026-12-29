@@ -61,6 +61,9 @@ cd scio
 # Copy Docker Compose template
 cp docker-compose.yml.template docker-compose.yml
 
+# Folder for the optional Claude subscription (data/ and uploads/ exist already)
+mkdir -p claude
+
 # Create environment file
 cp env.example .env
 
@@ -147,9 +150,34 @@ After submission, see:
 
 ### Data Persistence
 
-The app stores data in two directories (mounted as Docker volumes):
+The app stores data in three directories (mounted as Docker volumes):
 - `./data/` - SQLite database + automatic backups
 - `./uploads/` - Uploaded document files
+- `./claude/` - Claude Code CLI and its sign-in (only for the Claude subscription, confidential)
+
+### Running without root
+
+`docker-compose.yml.template` runs Scio as user 1000 without special rights and
+with a read-only file system. The three directories must belong to that user. If
+your user ID (`id -u`) is not 1000, put your own IDs in `user:`.
+
+An installation from before 0.19.0 runs as root and keeps working unchanged. To
+switch it, stop Scio, give the directories to user 1000, then copy the lines from
+`user:` to `no-new-privileges:true` from the template into your
+`docker-compose.yml`:
+
+```bash
+docker compose stop scio
+docker compose run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_READ_SEARCH \
+  --entrypoint chown scio -Rh 1000:1000 /app/data /app/uploads /app/claude
+# edit docker-compose.yml, then:
+docker compose up -d scio
+```
+
+To go back, remove the lines again. Files created as root in the meantime need the
+`chown` once more before the next switch, and so does a restored old backup. If
+Scio cannot write to `data/` or `uploads/`, it does not start, and its log names
+the folder and this command.
 
 ### Backups
 
@@ -159,6 +187,16 @@ snapshot named `scio-backup-YYYYMMDD-HHMMSS.db`, verified with an integrity
 check, and the 14 most recent backups are kept. You can also trigger a backup
 any time via `POST /api/settings/backups`
 (`GET /api/settings/backups` lists them).
+
+In addition, the first start of another version copies the database before it is
+changed, as `scio-before-<version>-YYYYMMDD-HHMMSS.db` in the same folder; the 3
+newest are kept. If this copy fails, for example because the disk is full, Scio
+starts with a warning in the log; only a version that changes the structure of the
+database does not start then.
+
+To restore one of these files, stop Scio, move `scio.db`, `scio.db-wal` and
+`scio.db-shm` out of `data/`, and copy the backup to `data/scio.db`. Uploaded
+files and images are not part of it.
 
 To backup your data manually:
 ```bash
@@ -236,7 +274,7 @@ scio/
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/api/health` | GET | Health check |
+| `/api/health` | GET | Health check: status and version, `503` if the database does not respond |
 | `/api/documents` | GET, POST | List / create documents |
 | `/api/documents/{id}` | GET, PUT, DELETE | Get / update / delete a document |
 | `/api/documents/upload` | POST | Upload a document file (PDF, DOCX, TXT, MD) |
@@ -299,6 +337,11 @@ scio/
 - **Container**: Docker with multi-stage build
 
 ## Troubleshooting
+
+### Scio does not start
+`docker compose logs` names the reason in its last lines, for example a folder it
+cannot write to (see [Running without root](#running-without-root)) or a full disk
+before an update.
 
 ### "OpenRouter API key is not configured"
 Make sure your `.env` file contains a valid `OPENROUTER_API_KEY`.

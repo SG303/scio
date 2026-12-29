@@ -18,5 +18,14 @@ services:
       # Optional: your time zone. A study day runs from 04:00 to 04:00 local
       # time (due cards, daily new-card limit, streak). Without it: UTC.
       # - TZ=Europe/Berlin
+    # Runs without root and special rights and only writes to the three folders
+    # above, which must belong to this user (see README.md, "Running without root").
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 

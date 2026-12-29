@@ -193,6 +193,32 @@ AGENTS.md.
   connection via the `connect` event in `database.py`, so the open READ
   transaction during the AI call no longer blocks writes. In-memory test
   engines create their own engines and do not use the app engine event.
+- **Startup (`services/startup.py`):** before the first change to the data,
+  Scio checks that it can write its folders and copies the database if this
+  version starts on it for the first time.
+  - *Folders:* without write access everything looks healthy, because reading
+    works, but every save fails. So Scio stops and the message names the
+    command. Only paths Scio writes to itself count (a mounted disk has a
+    `lost+found`), it tests the rights and writes no test file (a full disk is
+    not a missing right), and the folder of the Claude CLI only gets a warning.
+  - *Copy:* the settings table holds the version that last finished its
+    migrations (`app_version`). `update_copy_for` marks a copy whose start has
+    not finished: Docker restarts a failing container again and again, and the
+    copy from before the first try must neither be repeated nor pushed out. The
+    copies have their own name and limit (3), so daily backups never remove
+    them.
+  - *A failed copy* (disk full, damaged file) stops the start only if this
+    version adds tables or columns, found by comparing the ORM with the
+    database. Otherwise Scio warns and starts: updates may be installed
+    automatically, and there is nothing to go back from. A migration that
+    changes data without changing the structure must tell `_schema_changes`.
+  - The health check answers 503 without a working database. Its start period
+    (120 s) leaves time for the copy; until it is done the app does not answer.
+- **Container user:** the image has the user `scio` (1000) but still starts as
+  root, because the folders of existing installations belong to root and
+  updates may arrive without anyone changing them. The Compose template selects
+  the user and drops all rights. `USER` in the Dockerfile follows once the
+  owner's installation has switched.
 - **Menu and subjects (round 5):** four main areas (Dashboard, Subjects,
   Flashcards, Tests), a "New" menu and the gear (`/settings`, tabs AI models |
   AI providers | Test templates). Documents are global and live as a tab under

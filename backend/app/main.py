@@ -14,10 +14,12 @@ logger = logging.getLogger(__name__)
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
 from app.database import async_session, init_db
@@ -44,9 +46,10 @@ from app.routers import (
 )
 from app.routers.ai_models import seed_default_models
 from app.routers.settings import router as settings_router
-from app.services import claude_cli, db_backup
+from app.services import claude_cli, db_backup, startup
 
 settings = get_settings()
+VERSION = Path(__file__).with_name("VERSION").read_text().strip()
 
 
 async def _backup_loop():
@@ -61,6 +64,10 @@ async def _backup_loop():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    startup.check_writable(settings.database_path, settings.uploads_path, settings.claude_cli_home)
+    db_backup.remove_partial_copies(settings.database_path)
+    # Copying and checking a large database takes a while
+    await asyncio.to_thread(startup.copy_before_update, settings.database_path, VERSION)
     await init_db()
 
     # Run migrations to add any missing columns/tables
@@ -75,6 +82,7 @@ async def lifespan(app: FastAPI):
     migrate_session_deck_ids()
     migrate_flashcard_explanation()
     migrate_review_idempotency()
+    startup.remember_version(settings.database_path, VERSION)
 
     # Seed default AI models
     async with async_session() as db:
@@ -96,7 +104,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.app_name,
     description="Your AI Learning Hub - Generate practice tests, create flashcards, and organize your learning journey",
-    version=Path(__file__).with_name("VERSION").read_text().strip(),
+    version=VERSION,
     lifespan=lifespan,
 )
 
@@ -148,8 +156,17 @@ app.include_router(generation.router)
 
 # Health check endpoint
 @app.get("/api/health")
-async def health_check():
-    return {"status": "healthy", "app": settings.app_name}
+async def health_check(response: Response):
+    """Used by the Docker health check: 503 if the database does not answer."""
+    try:
+        async with async_session() as db:
+            # Reads the file, unlike a plain SELECT 1
+            await db.execute(text("SELECT 1 FROM settings LIMIT 1"))
+    except (SQLAlchemyError, OSError) as error:
+        logger.error("Health check: the database does not answer: %s", error)
+        response.status_code = 503
+        return {"status": "error", "version": VERSION}
+    return {"status": "ok", "version": VERSION}
 
 
 # Registered after all real API routes so those keep matching first.
