@@ -16,7 +16,7 @@ export function StepIndicator({ steps, current, className }: StepIndicatorProps)
         const reached = step <= current
         return (
           <li key={label} className="min-w-0 space-y-2" aria-current={step === current ? 'step' : undefined}>
-            <div className={cn('h-1 rounded-full transition-colors', reached ? 'bg-primary' : 'bg-border')} />
+            <div className={cn('h-1 rounded-full transition-colors', reached ? 'bg-brand' : 'bg-border')} />
             <p
               className={cn(
                 'truncate text-xs',

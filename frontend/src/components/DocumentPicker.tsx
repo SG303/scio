@@ -64,7 +64,7 @@ export function DocumentPicker({ documents, selectedIds, onToggle, className }: 
                 >
                   <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-90')} />
                   {chapters.length} chapters
-                  {selectedChapters > 0 && <span className="text-primary">({selectedChapters} selected)</span>}
+                  {selectedChapters > 0 && <span className="text-brand">({selectedChapters} selected)</span>}
                 </button>
                 {isOpen && (
                   <div className="ml-3 grid gap-2 border-l pl-3">

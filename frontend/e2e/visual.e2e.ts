@@ -45,6 +45,7 @@ const shots: Shot[] = [
   { name: 'take-test', path: '/test/2', ready: 'Which planet is closest to the Sun?' },
   { name: 'results', path: '/results/1', ready: 'Question review' },
   { name: 'stats', path: '/stats', ready: 'Reviews per day' },
+  { name: 'more', path: '/more', ready: 'Appearance' },
   { name: 'create-test-materials', path: '/create?subject=1', ready: 'The inner planets' },
   {
     name: 'create-test-configure',
@@ -151,14 +152,16 @@ for (const { name, path, ready, prepare, viewport } of shots) {
     await page.goto(path)
     await expect(page.getByText(ready).first()).toBeVisible()
     await prepare?.(page)
+    // The version changes with every release
+    await page.getByText(/^Version \d/).evaluateAll((all) => all.forEach((el) => (el.textContent = 'Version 1.2.3')))
     // No hover state from the last click
     await page.mouse.move(0, 0)
     await page.waitForLoadState('networkidle')
-    const geist = await page.evaluate(async () => {
+    const fontLoaded = await page.evaluate(async () => {
       await document.fonts.ready
-      return [...document.fonts].some((font) => font.family.includes('Geist') && font.status === 'loaded')
+      return [...document.fonts].some((font) => font.family.includes('JetBrains Mono') && font.status === 'loaded')
     })
-    expect(geist).toBe(true)
+    expect(fontLoaded).toBe(true)
     if (!viewport) {
       // A window as tall as the page, so the fixed bottom bar covers nothing
       const { width } = page.viewportSize()!

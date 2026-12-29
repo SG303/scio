@@ -28,7 +28,7 @@ Keep this file and [docs/architecture.md](docs/architecture.md) current.
 | Layer | Technology |
 |-------|------------|
 | Backend | FastAPI (async), SQLAlchemy 2.0 async, aiosqlite, Pydantic v2 (`backend/`, uv) |
-| Frontend | React 19, TypeScript, Vite, TanStack Query v5, React Router v6, Tailwind 4 (theme in `src/index.css`), shadcn/ui (`frontend/`, npm) |
+| Frontend | React 19, TypeScript, Vite, TanStack Query v5, React Router v6, Tailwind 4 (tokens in `src/tokens.css`, theme in `src/index.css`), shadcn/ui (`frontend/`, npm) |
 | Data | SQLite at `data/scio.db`, uploads in `uploads/` (both runtime, git-ignored) |
 | AI | `backend/app/services/openrouter_client.py` routes every call (OpenRouter, Claude CLI, ChatGPT plan) |
 | Deployment | Docker (multi-stage image), Docker Compose, GitHub Actions → ghcr.io |
@@ -124,8 +124,8 @@ tests at real data or a real AI.
   `app/services/`, never in routers.
 - Frontend: server state only through TanStack Query; after mutations,
   invalidate every affected query key; every mutation needs visible error
-  handling (no silent `catch`). New UI uses the semantic tokens in
-  `src/index.css`, the shared components in `src/components/` (PageHeader,
+  handling (no silent `catch`). New UI uses the utility names mapped in
+  `src/index.css` (`brand` is the colour of Scio, `primary` the main button; never raw colours), the shared components in `src/components/` (PageHeader,
   List/RowActions, EmptyState, OptionCard …) and the colours from
   `lib/studyColors.ts`. UI text is English.
 
@@ -194,6 +194,9 @@ or the cross-origin protection, read the matching section of
 Entries marked *(fixed)* are exceptions from fixed rules of the app standard,
 approved on 2026-12-29.
 
+- app-standard, stack and styling: React, Tailwind and shadcn/ui, because every
+  page uses them; the shared tokens feed the theme. Shape: everyday, calm;
+  accent indigo.
 - app-standard, database *(fixed)*: SQLAlchemy and idempotent migrations at
   every start instead of plain SQL and `user_version`, because they work and a
   rewrite brings nothing. The version that last ran them is in the settings

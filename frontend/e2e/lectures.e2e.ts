@@ -175,3 +175,21 @@ test.describe('text typed right before', () => {
     await expect(page.getByRole('dialog', { name: 'Lecture notes' })).toContainText('Last words.')
   })
 })
+
+test.describe('after an update', () => {
+  test.use({ allowedErrors: [/Failed to load resource|MarkdownEditor|default/] })
+
+  test('an open page that misses the old editor loads the new version', async ({ page }) => {
+    await page.goto('/subjects/1')
+    let missing = true
+    await page.route(/\/assets\/MarkdownEditor/, (route) =>
+      missing ? route.fulfill({ status: 404 }) : route.continue()
+    )
+    const reloaded = page.waitForEvent('load')
+    await page.getByRole('button', { name: 'The inner planets' }).first().click()
+    await reloaded
+    missing = false
+    await page.getByRole('button', { name: 'The inner planets' }).first().click()
+    await expect(page.locator('.ProseMirror')).toContainText('for distances.')
+  })
+})

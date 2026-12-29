@@ -255,7 +255,7 @@ function ChapterEditor({ document, proposal, onDone }: ChapterEditorProps) {
               >
                 <input
                   type="checkbox"
-                  className="h-4 w-4 shrink-0 accent-primary"
+                  className="h-4 w-4 shrink-0 accent-brand"
                   checked={draft.included}
                   onChange={(e) => update(draft.key, { included: e.target.checked })}
                   aria-label={`Include ${draft.title || 'chapter'}`}
@@ -341,7 +341,7 @@ function PageMap({ drafts, ends, unitCount }: PageMapProps) {
         {included.map((d, i) => (
           <div
             key={d.key}
-            className={cn('absolute inset-y-0 border-r border-background', i % 2 ? 'bg-primary/55' : 'bg-primary')}
+            className={cn('absolute inset-y-0 border-r border-background', i % 2 ? 'bg-brand/55' : 'bg-brand')}
             style={{
               left: `${((d.start - 1) / unitCount) * 100}%`,
               width: `${((ends.get(d.key)! - d.start + 1) / unitCount) * 100}%`,

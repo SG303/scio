@@ -420,7 +420,7 @@ function EditorSession({
       />
 
       {minimized && (
-        <div className="fixed bottom-4 right-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-1 rounded-lg border bg-card p-1 shadow-lg">
+        <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-50 flex max-w-[calc(100vw-2rem)] items-center gap-1 rounded-lg border bg-popover p-1 shadow-md nav:bottom-4">
           <button
             type="button"
             onClick={() => setMinimized(false)}
