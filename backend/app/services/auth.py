@@ -238,17 +238,18 @@ async def change_password(
     logger.info("Password changed")
 
 
-async def reset_password(db: AsyncSession) -> tuple[str, str] | None:
-    """Set a random password and sign out every device; None without an account."""
+async def account_name(db: AsyncSession) -> str | None:
     user = await _user(db)
-    if user is None:
-        return None
-    username, password = user.username, secrets.token_urlsafe(12)
+    return user.username if user else None
+
+
+async def reset_password(db: AsyncSession, password: str) -> None:
+    """Set the password without knowing the old one and sign out every device."""
+    _check_password(password)
     password_hash = await hash_password(password)
     await db.execute(update(User).values(password_hash=password_hash))
     await db.execute(delete(AuthSession))
     await db.commit()
-    return username, password
 
 
 async def _create_session(db: AsyncSession, user_id: int) -> str:

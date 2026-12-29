@@ -289,14 +289,30 @@ def test_changing_the_password_signs_out_the_others(scio):
     assert sign_in(scio, "new password")[1].status_code == 200
 
 
-def test_resetting_the_password_signs_out_everyone(scio, capsys):
+def test_resetting_the_password_signs_out_everyone(scio, monkeypatch, capsys):
     browser = set_up(scio)
-    asyncio.run(reset_password.main())
-    output = capsys.readouterr().out
-    password = output.split("New password: ")[1].splitlines()[0]
+
+    def reset(*typed):
+        answers = iter(typed)
+        monkeypatch.setattr(reset_password, "getpass", lambda _: next(answers))
+        asyncio.run(reset_password.main())
+
+    with pytest.raises(SystemExit, match="not the same"):
+        reset("new password", "new passwort")
+    with pytest.raises(SystemExit, match="at least 10"):
+        reset("short", "short")
+    assert state(browser) == "signed_in"
+
+    reset("new password", "new password")
+    assert "new password" not in capsys.readouterr().out
     assert state(browser) == "signed_out"
     assert sign_in(scio)[1].status_code == 400
-    assert sign_in(scio, password)[1].status_code == 200
+    assert sign_in(scio, "new password")[1].status_code == 200
+
+
+def test_resetting_the_password_needs_an_account(scio):
+    with pytest.raises(SystemExit, match="no account yet"):
+        asyncio.run(reset_password.main())
 
 
 async def test_a_password_changed_during_the_check_wins(scio, monkeypatch):

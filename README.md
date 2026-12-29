@@ -153,7 +153,7 @@ and says so under **Settings → Account**. A later version will require it.
 3. Sign in once on every device. You stay signed in as long as you open Scio there at
    least every 90 days.
 
-Forgot the password? This sets a new one, shows it and signs out every device:
+Forgot the password? This asks for a new one and signs out every device:
 
 ```bash
 docker compose exec scio python -m app.tools.reset_password
