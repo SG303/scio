@@ -65,7 +65,7 @@ async def _backup_loop():
 async def lifespan(app: FastAPI):
     # Startup
     startup.check_writable(settings.database_path, settings.uploads_path, settings.claude_cli_home)
-    db_backup.remove_partial_copies(settings.database_path)
+    db_backup.remove_partial_copies(db_backup.get_local_backup_dir(settings.database_path))
     # Copying and checking a large database takes a while
     await asyncio.to_thread(startup.copy_before_update, settings.database_path, VERSION)
     await init_db()

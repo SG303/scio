@@ -84,7 +84,7 @@ def check_writable(database_path: str, uploads_path: str, claude_home: str = "")
         [
             data_dir,
             *(f"{database_path}{suffix}" for suffix in ("", "-wal", "-shm")),
-            db_backup.get_backup_dir(database_path),
+            db_backup.get_local_backup_dir(database_path),
             uploads_path,
             images,
             *_children(images),
@@ -136,7 +136,7 @@ def _schema_changes(conn: sqlite3.Connection) -> bool:
 
 
 def _make_copy(database_path: str, version: str) -> Path:
-    backup_dir = db_backup.get_backup_dir(database_path)
+    backup_dir = db_backup.get_local_backup_dir(database_path)
     backup_dir.mkdir(parents=True, exist_ok=True)
     size = sum(
         os.path.getsize(path)
@@ -155,7 +155,7 @@ def _make_copy(database_path: str, version: str) -> Path:
 
 def _prune_copies(database_path: str) -> None:
     copies = sorted(
-        db_backup.get_backup_dir(database_path).glob(f"{UPDATE_COPY_PREFIX}*.db"),
+        db_backup.get_local_backup_dir(database_path).glob(f"{UPDATE_COPY_PREFIX}*.db"),
         key=lambda path: (path.stat().st_mtime, path.name),
         reverse=True,
     )

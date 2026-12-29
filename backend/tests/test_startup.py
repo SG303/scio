@@ -35,7 +35,7 @@ def execute(path, sql):
 
 
 def copies(database):
-    return sorted(p.name for p in db_backup.get_backup_dir(database).glob("*"))
+    return sorted(p.name for p in db_backup.get_local_backup_dir(database).glob("*"))
 
 
 def disk_with(monkeypatch, free):
@@ -92,7 +92,7 @@ def test_only_the_newest_copies_are_kept(database):
     names = []
     for minor in range(5):
         names.append(startup.copy_before_update(database, f"1.{minor}.0").name)
-        os.utime(db_backup.get_backup_dir(database) / names[-1], (minor, minor))
+        os.utime(db_backup.get_local_backup_dir(database) / names[-1], (minor, minor))
         startup.remember_version(database, f"1.{minor}.0")
 
     assert copies(database) == names[-startup.UPDATE_COPIES_KEEP :]
@@ -129,12 +129,12 @@ def test_a_copy_that_fails_halfway_leaves_nothing_behind(database, monkeypatch):
 
 
 def test_leftovers_of_a_killed_copy_are_removed(database):
-    backup_dir = db_backup.get_backup_dir(database)
+    backup_dir = db_backup.get_local_backup_dir(database)
     backup_dir.mkdir()
     for name in ("scio-backup-1.db", "scio-backup-2.db.partial", "scio-before-3.db.partial-wal"):
         (backup_dir / name).touch()
 
-    db_backup.remove_partial_copies(database)
+    db_backup.remove_partial_copies(backup_dir)
 
     assert copies(database) == ["scio-backup-1.db"]
 
@@ -160,7 +160,7 @@ def test_a_file_that_is_no_database_stops_with_a_message(tmp_path):
 def folders(database, tmp_path):
     (tmp_path / "uploads" / "lectures" / "1").mkdir(parents=True)
     (tmp_path / "claude" / ".claude").mkdir(parents=True)
-    db_backup.get_backup_dir(database).mkdir()
+    db_backup.get_local_backup_dir(database).mkdir()
     yield tmp_path
     for path in tmp_path.rglob("*"):
         path.chmod(0o700)
@@ -236,7 +236,7 @@ def test_start_copies_first_then_migrates_and_remembers_the_version(database, ap
             {"status": "ok", "version": main.VERSION},
         )
 
-    [copy] = db_backup.get_backup_dir(database).glob("scio-before-*.db")
+    [copy] = db_backup.get_local_backup_dir(database).glob("scio-before-*.db")
     before = {row[1] for row in execute(copy, "PRAGMA table_info(lectures)")}
     after = {row[1] for row in execute(database, "PRAGMA table_info(lectures)")}
     assert after - before == {"formatted_at"}

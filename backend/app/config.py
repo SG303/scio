@@ -42,6 +42,10 @@ class Settings(BaseSettings):
         default_factory=lambda: "/app/uploads" if os.path.exists("/app/data") else "./uploads"
     )
 
+    # Folder for the daily backups, e.g. on another device. Empty = "backups"
+    # next to the database. See services/db_backup.py.
+    backup_dir: str = ""
+
     class Config:
         env_file = ".env"
         extra = "ignore"

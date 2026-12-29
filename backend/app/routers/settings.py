@@ -1,3 +1,5 @@
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -64,7 +66,9 @@ async def update_app_settings(payload: AppSettingsUpdate, db: AsyncSession = Dep
 @router.get("/backups", response_model=BackupListResponse)
 async def list_backups():
     """List the automatic database backups, newest first."""
-    return BackupListResponse(backups=db_backup.list_backups(get_settings().database_path))
+    # In a thread: BACKUP_DIR can be a slow network drive
+    backups = await asyncio.to_thread(db_backup.list_backups, get_settings().database_path)
+    return BackupListResponse(backups=backups)
 
 
 @router.post("/backups", response_model=BackupCreateResponse)

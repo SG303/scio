@@ -6,6 +6,11 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `BACKUP_DIR`: the daily backups of the database can go to another folder, for
+  example on another device. Without it, nothing changes.
+
 ## [v0.20.0] - 2026-12-29
 
 ### Added
