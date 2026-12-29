@@ -222,9 +222,21 @@ AGENTS.md.
   updates may arrive without anyone changing them. The Compose template selects
   the user and drops all rights. `USER` in the Dockerfile follows once the
   owner's installation has switched.
+- **Look and navigation:** `src/tokens.css` is a copy of the tokens all SG303
+  apps share; do not change values there, override them in `src/index.css`. It is
+  imported into the base layer, otherwise its element rules would win over every
+  utility class. `index.css` maps the names of shadcn/ui to the tokens: its
+  `accent` is the hover surface and its `primary` the near-black main button, so
+  the colour of Scio is `brand`. Colours use `light-dark()`; `data-theme` on
+  `<html>` pins a theme, no attribute follows the system. From 900 px (`nav:`)
+  everything is in the sidebar; below, the tab bar has four areas and "More"
+  (`/more`).
+- **After an update** the service worker removes the files of the old version. A
+  page that is still open goes on, but parts it has not loaded yet (the note
+  editor) are gone: `vite:preloadError` in `main.tsx` then loads the page again.
 - **Menu and subjects (round 5):** four main areas (Dashboard, Subjects,
-  Flashcards, Tests), a "New" menu and the gear (`/settings`, tabs AI models |
-  AI providers | Test templates). Documents are global and live as a tab under
+  Flashcards, Tests), a "New" menu and the settings (`/settings`, tabs AI models |
+  AI providers | Test templates). Documents are global and are also a tab under
   Subjects; a subject only remembers default documents (preselection, never
   exclusive). Tests and decks are optionally assigned to a subject
   (`subject_id`) in the normal wizards, later via "Assign subject". With

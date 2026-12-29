@@ -33,15 +33,30 @@ test('menus and dialogs work with the keyboard and give the focus back', async (
 })
 
 test('the theme follows the system until it is switched, and is remembered', async ({ page }) => {
-  const html = page.locator('html')
+  const light = 'rgb(240, 240, 237)'
+  const dark = 'rgb(25, 26, 24)'
+  const body = page.locator('body')
+  const barColor = page.locator('meta[name="theme-color"]')
+  const choice = (name: string) =>
+    page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name })
+
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.goto('/')
-  await expect(html).toHaveClass(/dark/)
-  await page.getByRole('button', { name: 'Switch to light theme' }).click()
-  await expect(html).not.toHaveClass(/dark/)
+  await expect(body).toHaveCSS('background-color', dark)
+  await expect(choice('System')).toHaveAttribute('aria-pressed', 'true')
+
+  await choice('Light').click()
+  await expect(body).toHaveCSS('background-color', light)
+  await expect(barColor).toHaveAttribute('content', '#f0f0ed')
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeVisible()
-  await expect(html).not.toHaveClass(/dark/)
+  await expect(choice('Light')).toHaveAttribute('aria-pressed', 'true')
+  await expect(body).toHaveCSS('background-color', light)
+
+  await choice('System').click()
+  await expect(body).toHaveCSS('background-color', dark)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(body).toHaveCSS('background-color', light)
+  await expect(barColor).toHaveAttribute('content', '#f0f0ed')
 })
 
 test('main areas, dashboard numbers and unknown addresses', async ({ page }) => {
@@ -54,6 +69,9 @@ test('main areas, dashboard numbers and unknown addresses', async ({ page }) => 
     ['Subjects', 'Subjects'],
     ['Flashcards', 'Flashcard Decks'],
     ['Tests', 'Tests'],
+    ['Documents', 'Documents'],
+    ['Statistics', 'Statistics'],
+    ['Settings', 'AI Models'],
     ['Dashboard', 'Dashboard'],
   ]) {
     await nav.getByRole('link', { name: area }).click()
@@ -81,6 +99,35 @@ test.describe('on a phone', () => {
       await box(dialog.getByRole('button', { name: 'Cancel' })),
     ]
     expect(second.y - (first.y + first.height)).toBeGreaterThanOrEqual(7)
+  })
+
+  test('the tab bar holds everything, the rest is under "More"', async ({ page }) => {
+    await page.goto('/')
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    await expect(nav.getByRole('link')).toHaveText(['Dashboard', 'Subjects', 'Flashcards', 'Tests', 'More'])
+    for (const [area, heading] of [
+      ['Documents', 'Documents'],
+      ['Statistics', 'Statistics'],
+      ['Settings', 'AI Models'],
+    ]) {
+      await nav.getByRole('link', { name: 'More' }).click()
+      await expect(nav.getByRole('link', { name: 'More' })).toHaveAttribute('aria-current', 'page')
+      await page.getByRole('main').getByRole('link', { name: area }).click()
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+    }
+  })
+
+  test('no page is wider than a small phone', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 })
+    for (const path of ['/', '/more', '/subjects', '/subjects/1', '/documents', '/flashcards', '/flashcards/1',
+      '/tests', '/results/1', '/stats', '/create', '/flashcards/create', '/settings', '/settings/providers',
+      '/settings/templates']) {
+      await page.goto(path)
+      await expect(page.getByRole('heading').first()).toBeVisible()
+      await page.waitForLoadState('networkidle')
+      const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      expect(extra, path).toBeLessThanOrEqual(0)
+    }
   })
 
   test('toasts leave the bottom navigation free', async ({ page }) => {

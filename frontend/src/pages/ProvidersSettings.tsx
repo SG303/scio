@@ -158,7 +158,7 @@ function OpenRouterPanel() {
               href="https://openrouter.ai/keys"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-primary hover:underline"
+              className="text-brand underline underline-offset-4"
             >
               openrouter.ai/keys
             </a>
@@ -200,7 +200,7 @@ function Step({
         className={cn(
           'flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums',
           state === 'done' && 'bg-success text-success-foreground',
-          state === 'current' && 'bg-primary text-primary-foreground ring-4 ring-primary/15',
+          state === 'current' && 'bg-brand text-brand-foreground ring-4 ring-brand/15',
           state === 'upcoming' && 'border bg-background text-muted-foreground'
         )}
       >
@@ -245,7 +245,7 @@ function UsageMeter({ label, usageWindow }: { label: string; usageWindow: Claude
         <div
           className={cn(
             'h-full rounded-full transition-[width]',
-            percent >= 90 ? 'bg-destructive' : percent >= 75 ? 'bg-warning' : 'bg-primary'
+            percent >= 90 ? 'bg-destructive' : percent >= 75 ? 'bg-warning' : 'bg-brand'
           )}
           style={{ width: `${Math.min(percent, 100)}%` }}
         />

@@ -6,19 +6,6 @@ export const FIRST_PORT = 18910
 /** Half a minute after NOW in backend/tests/e2e_server.py, so no saved time lies in the future. */
 const NOW = new Date('2026-03-11T10:00:30Z')
 
-// index.html loads Geist from Google Fonts; the tests serve these copies
-const FONT_CSS = [
-  ['Geist', '400 700'],
-  ['Geist Mono', '400 500'],
-]
-  .map(
-    ([family, weight]) => `@font-face {
-      font-family: '${family}'; font-weight: ${weight}; font-display: block;
-      src: url(https://fonts.gstatic.com/${family.replace(' ', '')}.woff2) format('woff2');
-    }`
-  )
-  .join('\n')
-
 type Fixtures = {
   /** Browser errors a test causes on purpose. */
   allowedErrors: RegExp[]
@@ -49,18 +36,8 @@ export const test = base.extend<Fixtures>({
     await page.route(
       (url) => url.origin !== baseURL,
       async (route) => {
-        const url = new URL(route.request().url())
-        if (url.hostname === 'fonts.googleapis.com') {
-          await route.fulfill({ contentType: 'text/css', body: FONT_CSS })
-        } else if (url.hostname === 'fonts.gstatic.com') {
-          await route.fulfill({
-            path: `e2e/fonts${url.pathname}`,
-            headers: { 'access-control-allow-origin': '*' },
-          })
-        } else {
-          report(`Request to another host: ${url.href}`)
-          await route.abort()
-        }
+        report(`Request to another host: ${route.request().url()}`)
+        await route.abort()
       }
     )
     // Starts at NOW and runs on: a stopped clock would block the editor's autosave

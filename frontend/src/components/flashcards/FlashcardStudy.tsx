@@ -103,7 +103,7 @@ export function FlashcardStudy({
           <div
             className={cn(
               'absolute inset-0 backface-hidden rounded-xl',
-              'bg-card border shadow-md',
+              'bg-card border',
               'flex flex-col p-5 sm:p-8'
             )}
           >
@@ -126,13 +126,13 @@ export function FlashcardStudy({
           <div
             className={cn(
               'absolute inset-0 backface-hidden rounded-xl rotate-y-180',
-              'bg-card border shadow-md',
+              'bg-card border',
               'flex flex-col p-5 sm:p-8'
             )}
             {...hiddenUntilFlipped}
           >
-            <p className="flex items-center gap-1.5 text-xs font-medium text-primary">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
+            <p className="flex items-center gap-1.5 text-xs font-medium text-brand">
+              <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden />
               Answer
             </p>
             <div className="flex flex-1 items-center justify-center overflow-auto py-4 text-center">
@@ -160,8 +160,8 @@ export function FlashcardStudy({
                   variant="outline"
                   size="sm"
                   className={cn(
-                    'h-8 gap-1.5 border-primary/40 text-primary hover:bg-primary/5 hover:text-primary',
-                    explainOpen && 'bg-primary/10',
+                    'h-8 gap-1.5 border-brand/40 text-brand hover:bg-brand/5 hover:text-brand',
+                    explainOpen && 'bg-brand/10',
                   )}
                   onClick={onExplain}
                   disabled={toolsDisabled}

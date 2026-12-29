@@ -43,7 +43,7 @@ function Switch({
         'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors',
         'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
         'disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'bg-primary' : 'bg-input'
+        checked ? 'bg-brand' : 'bg-input'
       )}
     >
       <span
@@ -184,7 +184,7 @@ export default function ModelsSettings() {
                         href="https://openrouter.ai/models"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-primary hover:underline"
+                        className="text-brand underline underline-offset-4"
                       >
                         openrouter.ai/models
                       </a>
@@ -226,7 +226,7 @@ export default function ModelsSettings() {
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <p className="text-sm text-muted-foreground">
           Models run through OpenRouter or your Claude or ChatGPT subscription. Connect them under{' '}
-          <Link to="/settings/providers" className="font-medium text-primary hover:underline">
+          <Link to="/settings/providers" className="font-medium text-brand underline underline-offset-4">
             AI providers
           </Link>
           . Models marked as disabled won't appear in the test creation form.

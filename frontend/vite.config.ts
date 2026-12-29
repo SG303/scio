@@ -3,8 +3,10 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
+import { version } from './package.json' with { type: 'json' }
 
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     react(),
     tailwindcss(),
@@ -17,8 +19,8 @@ export default defineConfig({
         short_name: 'Scio',
         description:
           'Your AI Learning Hub - Generate practice tests, create flashcards, and organize your learning journey',
-        theme_color: '#fcfcfd',
-        background_color: '#fcfcfd',
+        theme_color: '#f0f0ed',
+        background_color: '#f0f0ed',
         display: 'standalone',
         start_url: '/',
         icons: [

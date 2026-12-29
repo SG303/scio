@@ -136,7 +136,7 @@ export default function FlashcardDecks() {
                       <Button
                         size="sm"
                         variant="outline"
-                        className="border-primary/40 text-primary hover:bg-primary/5 hover:text-primary"
+                        className="border-brand/40 text-brand hover:bg-brand/5 hover:text-brand"
                         onClick={() => setShowPracticeDialog(true)}
                       >
                         <Target className="h-4 w-4 mr-2" />
@@ -195,7 +195,7 @@ export default function FlashcardDecks() {
                     >
                       <input
                         type="checkbox"
-                        className="h-4 w-4 accent-primary disabled:cursor-not-allowed"
+                        className="h-4 w-4 accent-brand disabled:cursor-not-allowed"
                         checked={deck.total_cards > 0 && selectedIds.includes(deck.id)}
                         disabled={deck.total_cards === 0}
                         onChange={() => toggleSelected(deck.id)}
@@ -217,7 +217,7 @@ export default function FlashcardDecks() {
                       <SubjectBadge title={subjectTitle(deck.subject_id)} />{' '}
                       {/* P4.3: honest count — what a fresh queue would deliver now */}
                       {studiable && (
-                        <span className="font-medium text-primary sm:hidden">
+                        <span className="font-medium text-brand sm:hidden">
                           {deckStudyCount(deck)} due ·{' '}
                         </span>
                       )}
@@ -227,7 +227,7 @@ export default function FlashcardDecks() {
                   </div>
 
                   {/* Card states in the shared Stats palette */}
-                  <div className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground md:flex">
+                  <div className="hidden shrink-0 items-center gap-3 text-xs text-muted-foreground xl:flex">
                     {cardStates.map((state) => (
                       <span key={state.key} className="flex items-center gap-1.5">
                         <span className={cn('h-2 w-2 rounded-full', state.className)} aria-hidden />
@@ -239,7 +239,7 @@ export default function FlashcardDecks() {
 
                   <div className="hidden w-24 shrink-0 justify-end sm:flex">
                     {studiable ? (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium tabular-nums text-primary">
+                      <span className="rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium tabular-nums text-brand">
                         {deckStudyCount(deck)} due
                       </span>
                     ) : (

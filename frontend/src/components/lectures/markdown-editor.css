@@ -4,37 +4,38 @@
  * set here; everything else comes from Crepe's common theme.
  */
 .scio-editor .milkdown {
-  --crepe-color-background: hsl(var(--background));
-  --crepe-color-on-background: hsl(var(--foreground));
-  --crepe-color-surface: hsl(var(--popover));
-  --crepe-color-surface-low: hsl(var(--muted));
-  --crepe-color-on-surface: hsl(var(--popover-foreground));
-  --crepe-color-on-surface-variant: hsl(var(--muted-foreground));
-  --crepe-color-outline: hsl(var(--input));
-  --crepe-color-primary: hsl(var(--primary));
-  --crepe-color-secondary: hsl(var(--secondary));
-  --crepe-color-on-secondary: hsl(var(--secondary-foreground));
-  --crepe-color-inverse: hsl(var(--foreground));
-  --crepe-color-on-inverse: hsl(var(--background));
-  --crepe-color-inline-code: hsl(var(--primary));
-  --crepe-color-error: hsl(var(--destructive));
-  --crepe-color-hover: hsl(var(--accent));
-  --crepe-color-selected: hsl(var(--primary) / 0.16);
-  --crepe-color-inline-area: hsl(var(--muted));
+  --crepe-color-background: var(--bg);
+  --crepe-color-on-background: var(--ink);
+  --crepe-color-surface: var(--surface);
+  --crepe-color-surface-low: var(--surface-2);
+  --crepe-color-on-surface: var(--ink);
+  --crepe-color-on-surface-variant: var(--soft);
+  --crepe-color-outline: var(--line-strong);
+  --crepe-color-primary: var(--accent);
+  --crepe-color-secondary: var(--surface-2);
+  --crepe-color-on-secondary: var(--ink);
+  --crepe-color-inverse: var(--ink);
+  --crepe-color-on-inverse: var(--bg);
+  --crepe-color-inline-code: var(--accent);
+  --crepe-color-error: var(--critical);
+  --crepe-color-hover: var(--surface-2);
+  --crepe-color-selected: color-mix(in srgb, var(--accent) 16%, transparent);
+  --crepe-color-inline-area: var(--surface-2);
 
-  --crepe-base-font-size: 16px;
-  --crepe-font-title: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --crepe-font-default: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --crepe-font-code: 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --crepe-base-font-size: 15px; /* --text-read */
+  --crepe-font-title: var(--font);
+  --crepe-font-default: var(--font);
+  --crepe-font-code: var(--font);
 
-  --crepe-shadow-1: var(--shadow-md);
-  --crepe-shadow-2: var(--shadow-xl);
+  --crepe-shadow-1: var(--shadow);
+  --crepe-shadow-2: var(--shadow);
 }
 
 /* Room on the left for Crepe's block handle, less on small screens */
 .scio-editor .milkdown .ProseMirror {
   padding: 24px 16px 40vh 40px;
-  line-height: 1.65;
+  line-height: var(--leading-read);
+  letter-spacing: var(--tracking-read);
 }
 
 @media (min-width: 768px) {

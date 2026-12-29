@@ -1,66 +1,63 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
-// Light/dark theme. The inline script in index.html applies the initial
-// class before first paint; this module keeps React in sync with it. Without
-// an explicit choice the system preference is followed (live); toggling
-// persists the choice in localStorage.
+// Light/dark theme. "system" follows the device; "light" and "dark" pin one
+// with data-theme on <html> (see tokens.css) and are remembered on this device.
+// The inline script in index.html does the same before the first paint.
 
-export type Theme = 'light' | 'dark'
+export type ThemeChoice = 'system' | 'light' | 'dark'
 
 const STORAGE_KEY = 'scio-theme'
-const THEME_COLORS: Record<Theme, string> = { light: '#fcfcfd', dark: '#101011' }
-const systemQuery = '(prefers-color-scheme: dark)'
+// --bg in tokens.css
+const THEME_COLORS = { light: '#f0f0ed', dark: '#191a18' }
 
-function readStoredTheme(): Theme | null {
+function readChoice(): ThemeChoice {
   try {
     const value = localStorage.getItem(STORAGE_KEY)
-    return value === 'light' || value === 'dark' ? value : null
+    return value === 'light' || value === 'dark' ? value : 'system'
   } catch {
-    return null
+    return 'system'
   }
 }
 
-function applyTheme(theme: Theme) {
-  document.documentElement.classList.toggle('dark', theme === 'dark')
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLORS[theme])
+function applyTheme(choice: ThemeChoice, systemIsDark: boolean) {
+  const root = document.documentElement
+  if (choice === 'system') root.removeAttribute('data-theme')
+  else root.setAttribute('data-theme', choice)
+  const dark = choice === 'dark' || (choice === 'system' && systemIsDark)
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', THEME_COLORS[dark ? 'dark' : 'light'])
 }
 
 type ThemeContextValue = {
-  theme: Theme
-  toggleTheme: () => void
+  choice: ThemeChoice
+  setChoice: (choice: ThemeChoice) => void
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() =>
-    document.documentElement.classList.contains('dark') ? 'dark' : 'light'
-  )
+  const [choice, setStoredChoice] = useState<ThemeChoice>(readChoice)
 
   useEffect(() => {
-    applyTheme(theme)
-  }, [theme])
+    const media = window.matchMedia('(prefers-color-scheme: dark)')
+    const apply = () => applyTheme(choice, media.matches)
+    apply()
+    media.addEventListener('change', apply)
+    return () => media.removeEventListener('change', apply)
+  }, [choice])
 
-  useEffect(() => {
-    const media = window.matchMedia(systemQuery)
-    const onChange = (event: MediaQueryListEvent) => {
-      if (readStoredTheme() === null) setTheme(event.matches ? 'dark' : 'light')
+  const setChoice = useCallback((next: ThemeChoice) => {
+    try {
+      if (next === 'system') localStorage.removeItem(STORAGE_KEY)
+      else localStorage.setItem(STORAGE_KEY, next)
+    } catch {
+      // storage unavailable (private mode): the choice lasts for this visit
     }
-    media.addEventListener('change', onChange)
-    return () => media.removeEventListener('change', onChange)
+    setStoredChoice(next)
   }, [])
 
-  const toggleTheme = useCallback(() => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark'
-    try {
-      localStorage.setItem(STORAGE_KEY, next)
-    } catch {
-      // storage unavailable (private mode) — the choice lasts for this visit
-    }
-    setTheme(next)
-  }, [theme])
-
-  return <ThemeContext.Provider value={{ theme, toggleTheme }}>{children}</ThemeContext.Provider>
+  return <ThemeContext.Provider value={{ choice, setChoice }}>{children}</ThemeContext.Provider>
 }
 
 export function useTheme(): ThemeContextValue {

@@ -16,6 +16,7 @@ import ProvidersSettings from '@/pages/ProvidersSettings'
 import TestTemplates from '@/pages/TestTemplates'
 import TestHistory from '@/pages/TestHistory'
 import Stats from '@/pages/Stats'
+import More from '@/pages/More'
 import FlashcardDecks from '@/pages/flashcards/FlashcardDecks'
 import CreateFlashcards from '@/pages/flashcards/CreateFlashcards'
 import DeckDetail from '@/pages/flashcards/DeckDetail'
@@ -63,6 +64,7 @@ function App() {
             {/* Templates are managed in Settings; old links keep working */}
             <Route path="/templates" element={<Navigate to="/settings/templates" replace />} />
             <Route path="/stats" element={<Stats />} />
+            <Route path="/more" element={<More />} />
             <Route path="/create" element={<CreateTest />} />
             <Route path="/test/:testId" element={<TakeTest />} />
             <Route path="/results/:testId" element={<Results />} />
@@ -88,7 +90,7 @@ function App() {
                 <div className="text-center py-16 space-y-3">
                   <h2 className="text-2xl font-bold">Page not found</h2>
                   <p className="text-muted-foreground">The page you are looking for does not exist.</p>
-                  <Link to="/" className="text-primary underline underline-offset-4">
+                  <Link to="/" className="text-brand underline underline-offset-4">
                     Back to Dashboard
                   </Link>
                 </div>
