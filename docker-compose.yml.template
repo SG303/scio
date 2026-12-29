@@ -13,11 +13,15 @@ services:
       - ./data:/app/data
       - ./uploads:/app/uploads
       - ./claude:/app/claude  # Claude Code CLI + sign-in for the Claude subscription
+      # Optional: daily backups on another device; needs BACKUP_DIR below. The
+      # folder must exist and belong to the user below.
+      # - /mnt/nas/scio:/backups
     environment:
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}  # Optional: can also be set in the app
       # Optional: your time zone. A study day runs from 04:00 to 04:00 local
       # time (due cards, daily new-card limit, streak). Without it: UTC.
       # - TZ=Europe/Berlin
+      # - BACKUP_DIR=/backups
     # Runs without root and special rights and only writes to the three folders
     # above, which must belong to this user (see README.md, "Running without root").
     user: "1000:1000"

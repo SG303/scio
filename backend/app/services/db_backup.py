@@ -1,7 +1,10 @@
 """Automatic SQLite database backups (online-consistent copies).
 
 Backups live in a "backups" folder next to the configured database file
-(the Docker bind mount data/), named scio-backup-YYYYMMDD-HHMMSS.db.
+(the Docker bind mount data/) or in BACKUP_DIR, named
+scio-backup-YYYYMMDD-HHMMSS.db. A BACKUP_DIR that is missing, full or not
+writable never affects the rest of Scio: nothing touches it at startup, and
+a failed backup is logged and tried again a day later.
 Creation uses stdlib sqlite3's Connection.backup(), which yields a
 consistent snapshot even while other connections write, and runs in a
 worker thread so the event loop is never blocked. Every backup is
@@ -10,10 +13,13 @@ verified with PRAGMA integrity_check before it counts as successful.
 
 import asyncio
 import logging
+import os
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+
+from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +35,20 @@ BACKUP_FILE_SUFFIX = ".db"
 PARTIAL_SUFFIX = ".partial"
 
 
-def get_backup_dir(database_path: str) -> Path:
-    """Directory holding all backups: "<db parent>/backups"."""
+# One backup at a time, so none removes the unfinished file of another
+_backup_lock = asyncio.Lock()
+
+
+def get_local_backup_dir(database_path: str) -> Path:
+    """ "<db parent>/backups": always holds the copies made before an update
+    (services/startup.py), which must not depend on another device."""
     return Path(database_path).resolve().parent / BACKUP_DIR_NAME
+
+
+def get_backup_dir(database_path: str) -> Path:
+    """Directory holding the daily backups: BACKUP_DIR or the local one."""
+    configured = get_settings().backup_dir.strip()
+    return Path(configured) if configured else get_local_backup_dir(database_path)
 
 
 def _unique_target_path(backup_dir: Path, now: datetime) -> Path:
@@ -75,10 +92,27 @@ def _create_backup_sync(database_path: str) -> Path:
         raise FileNotFoundError(f"Database file not found: {database_path}")
 
     backup_dir = get_backup_dir(database_path)
-    backup_dir.mkdir(parents=True, exist_ok=True)
+    _check_backup_dir(backup_dir)
+    remove_partial_copies(backup_dir)
     target_path = _unique_target_path(backup_dir, datetime.now(timezone.utc))
     write_copy(database_path, target_path)
     return target_path
+
+
+def _check_backup_dir(backup_dir: Path) -> None:
+    """Create the folder if needed; raise with a message that says what to do."""
+    try:
+        backup_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise RuntimeError(
+            f"The backup folder {backup_dir} does not exist and cannot be created "
+            f"({error.strerror}). In Docker, mount a folder there."
+        ) from error
+    if not os.access(backup_dir, os.R_OK | os.W_OK | os.X_OK):
+        raise RuntimeError(
+            f"Scio cannot write to the backup folder {backup_dir} (it runs as user "
+            f"{os.getuid()}). Give this user write access to it."
+        )
 
 
 def write_copy(database_path: str, target_path: Path) -> None:
@@ -96,6 +130,10 @@ def write_copy(database_path: str, target_path: Path) -> None:
             closing(sqlite3.connect(database_path)) as source,
             closing(sqlite3.connect(partial)) as target,
         ):
+            # No shared memory, which network drives do not support, and no
+            # journal beside the file: a copy that fails is thrown away anyway
+            target.execute("PRAGMA locking_mode=EXCLUSIVE")
+            target.execute("PRAGMA journal_mode=OFF")
             source.backup(target)
             check = target.execute("PRAGMA integrity_check").fetchone()[0]
             if check != "ok":
@@ -106,20 +144,25 @@ def write_copy(database_path: str, target_path: Path) -> None:
         raise
 
 
-def remove_partial_copies(database_path: str) -> None:
-    """At startup, while no copy is running: remove what a killed one left."""
-    for leftover in get_backup_dir(database_path).glob(f"scio-*{PARTIAL_SUFFIX}*"):
+def remove_partial_copies(backup_dir: Path) -> None:
+    """While no copy is running: remove what a killed one left."""
+    for leftover in backup_dir.glob(f"scio-*{PARTIAL_SUFFIX}*"):
         leftover.unlink(missing_ok=True)
 
 
 async def create_backup(database_path: str) -> dict:
     """Create one verified backup and apply retention afterwards.
 
-    The blocking sqlite work runs in a worker thread. Returns a dict
+    The blocking work runs in a worker thread. Returns a dict
     shaped like schemas.settings.BackupInfo: file_name, size_bytes and
     created_at (ISO timestamp of the backup file, UTC offset included).
     """
-    target_path = await asyncio.to_thread(_create_backup_sync, database_path)
+    async with _backup_lock:
+        return await asyncio.to_thread(_backup_and_prune, database_path)
+
+
+def _backup_and_prune(database_path: str) -> dict:
+    target_path = _create_backup_sync(database_path)
 
     # Retention is best-effort: a failed prune must not void the fresh
     # backup, so it never propagates as an error.
@@ -171,8 +214,9 @@ async def run_backup_cycle(database_path: str) -> dict | None:
     (the error is logged and the loop keeps running)."""
     try:
         info = await create_backup(database_path)
-    except Exception:
-        logger.error("Automatic database backup failed", exc_info=True)
+    except Exception as error:
+        # The reason first: a traceback alone is hard to read
+        logger.error("Automatic database backup failed: %s", error, exc_info=True)
         return None
     logger.info(
         "Database backup created: %s (%d bytes)",

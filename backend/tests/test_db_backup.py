@@ -8,6 +8,7 @@ and their exact response shape as consumed later by the frontend.
 import json
 import os
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 
 import pytest
@@ -182,3 +183,73 @@ async def test_post_endpoint_failure_returns_500_with_detail(tmp_path, monkeypat
     assert error.value.status_code == 500
     assert "Database backup failed" in error.value.detail
     assert not (tmp_path / "does-not-exist.db").exists()
+
+
+# --- (e) BACKUP_DIR: another folder, e.g. on another device ------------------
+
+
+@pytest.fixture
+def backup_dir(tmp_path, monkeypatch):
+    path = tmp_path / "nas" / "scio"
+    monkeypatch.setattr(db_backup.get_settings(), "backup_dir", str(path))
+    return path
+
+
+async def test_backups_go_to_the_configured_folder(source_db, backup_dir):
+    info = await db_backup.create_backup(str(source_db))
+
+    assert [p.name for p in backup_dir.iterdir()] == [info["file_name"]]
+    assert db_backup.list_backups(str(source_db))[0]["file_name"] == info["file_name"]
+    assert not (source_db.parent / "backups").exists()
+
+
+async def test_retention_works_in_the_configured_folder(source_db, backup_dir):
+    backup_dir.mkdir(parents=True)
+    _touch_backup_files(backup_dir, 16)
+    (backup_dir / "holiday.jpg").touch()
+
+    await db_backup.create_backup(str(source_db))
+
+    assert len(list(backup_dir.glob("scio-backup-*.db"))) == db_backup.RETENTION_KEEP
+    assert (backup_dir / "holiday.jpg").exists()
+
+
+async def test_folder_that_cannot_be_created_is_reported(source_db, backup_dir, caplog):
+    backup_dir.parent.write_text("a file, not a folder")
+
+    assert await db_backup.run_backup_cycle(str(source_db)) is None
+    assert f"The backup folder {backup_dir} does not exist and cannot be created" in caplog.text
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="root may write everywhere")
+async def test_folder_without_write_access_is_reported(source_db, backup_dir, caplog):
+    backup_dir.mkdir(parents=True)
+    backup_dir.chmod(0o500)
+
+    assert await db_backup.run_backup_cycle(str(source_db)) is None
+    assert f"cannot write to the backup folder {backup_dir}" in caplog.text
+
+
+async def test_a_backup_is_one_file_without_shared_memory(source_db, backup_dir, monkeypatch):
+    """Network drives cannot share memory, which SQLite needs for WAL files."""
+    backup_dir.mkdir(parents=True)
+    (backup_dir / "scio-backup-1.db.partial-journal").touch()  # from a killed copy
+    with closing(sqlite3.connect(source_db)) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+    connect = sqlite3.connect
+    files_during_check = []
+
+    class Watched(sqlite3.Connection):
+        def execute(self, sql, *args):
+            result = super().execute(sql, *args)
+            if "integrity_check" in sql:
+                files_during_check.extend(path.name for path in backup_dir.iterdir())
+            return result
+
+    monkeypatch.setattr(sqlite3, "connect", lambda path: connect(path, factory=Watched))
+
+    info = await db_backup.create_backup(str(source_db))
+
+    assert files_during_check
+    assert not [name for name in files_during_check if name.endswith("-shm")]
+    assert [path.name for path in backup_dir.iterdir()] == [info["file_name"]]

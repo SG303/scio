@@ -147,6 +147,7 @@ After submission, see:
 | `DEBUG` | Enable debug mode (default: false) | No |
 | `APP_NAME` | App display name (default: "Scio") | No |
 | `TZ` | Time zone for study days, e.g. `Europe/Berlin`. A study day runs from 04:00 to 04:00 local time: cards due "tomorrow", the daily new-card limit and the streak follow it. Without `TZ` (or with an unknown name) study days run in UTC, even on a dev host set to local time. | No |
+| `BACKUP_DIR` | Folder for the daily database backups, e.g. a mounted folder on another device (default: `backups` next to the database). See [Backups](#backups). | No |
 
 ### Data Persistence
 
@@ -188,8 +189,17 @@ check, and the 14 most recent backups are kept. You can also trigger a backup
 any time via `POST /api/settings/backups`
 (`GET /api/settings/backups` lists them).
 
+To keep them on another device, mount a folder of it on the server, make it
+writable for user 1000 (or your `user:`), and enable the two lines for
+`/backups` in `docker-compose.yml` (see `docker-compose.yml.template`). Earlier
+backups stay in `data/backups/`; Scio no longer lists or removes them. If the
+folder is missing, full or not writable, Scio keeps running without that backup,
+writes the reason to the log and tries again a day later. Check once that
+`POST /api/settings/backups` puts a file on the other device: if the device is
+not mounted, the server may silently write to its own disk instead.
+
 In addition, the first start of another version copies the database before it is
-changed, as `scio-before-<version>-YYYYMMDD-HHMMSS.db` in the same folder; the 3
+changed, as `scio-before-<version>-YYYYMMDD-HHMMSS.db`, always in `data/backups/`; the 3
 newest are kept. If this copy fails, for example because the disk is full, Scio
 starts with a warning in the log; only a version that changes the structure of the
 database does not start then.

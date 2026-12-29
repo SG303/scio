@@ -206,7 +206,10 @@ AGENTS.md.
     not finished: Docker restarts a failing container again and again, and the
     copy from before the first try must neither be repeated nor pushed out. The
     copies have their own name and limit (3), so daily backups never remove
-    them.
+    them. They always stay next to the database, also with `BACKUP_DIR`: an
+    update must not depend on another device. For the same reason nothing
+    touches `BACKUP_DIR` at startup, where an unreachable network drive could
+    block for minutes.
   - *A failed copy* (disk full, damaged file) stops the start only if this
     version adds tables or columns, found by comparing the ORM with the
     database. Otherwise Scio warns and starts: updates may be installed
