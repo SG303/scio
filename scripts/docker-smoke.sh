@@ -79,6 +79,9 @@ docker run --rm --user root -v "$NAME-data:/data" --entrypoint chown "$IMAGE" -R
 start "${HARDENED[@]}"
 code="$(timeout 60 docker wait "$NAME")" || fail "Scio runs although it cannot save"
 [ "$code" != 0 ] || fail "Scio stopped without an error"
-docker logs "$NAME" 2>&1 | grep -q "cannot write to /app/data" || fail "no message about the folder"
+# Not piped: grep -q stops reading at the first match, and pipefail would then
+# report the interrupted docker logs as an error
+logs="$(docker logs "$NAME" 2>&1)"
+grep -q "cannot write to /app/data" <<<"$logs" || fail "no message about the folder"
 echo "ok: refuses folders it cannot write to"
 echo "Docker smoke test passed"
