@@ -243,9 +243,9 @@ export default function TakeTest() {
                   'h-9 w-9 rounded-md border text-sm font-medium tabular-nums transition-colors',
                   'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                   i === currentQuestion
-                    ? 'border-primary bg-primary text-primary-foreground'
+                    ? 'border-brand bg-brand text-brand-foreground'
                     : answered
-                    ? 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/15'
+                    ? 'border-brand/30 bg-brand/10 text-brand hover:bg-brand/15'
                     : 'bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
                 )}
               >
@@ -281,7 +281,7 @@ export default function TakeTest() {
                       'flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors sm:p-4',
                       'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                       selected
-                        ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                        ? 'border-brand bg-brand/5 ring-1 ring-brand'
                         : 'hover:bg-accent/60'
                     )}
                   >
@@ -289,7 +289,7 @@ export default function TakeTest() {
                       className={cn(
                         'flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-xs font-semibold transition-colors',
                         selected
-                          ? 'border-primary bg-primary text-primary-foreground'
+                          ? 'border-brand bg-brand text-brand-foreground'
                           : 'bg-background text-muted-foreground'
                       )}
                     >
@@ -297,7 +297,7 @@ export default function TakeTest() {
                     </span>
                     <span className="flex-1 text-sm sm:text-base">{choice.text}</span>
                     {question.user_answer === choice.index && (
-                      <Check className="h-4 w-4 shrink-0 text-primary" aria-label="Saved" />
+                      <Check className="h-4 w-4 shrink-0 text-brand" aria-label="Saved" />
                     )}
                   </button>
                 )

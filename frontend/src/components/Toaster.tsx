@@ -55,18 +55,18 @@ export function Toaster() {
             if (!open) dismiss(toast.id)
           }}
           className={cn(
-            'group pointer-events-auto relative flex w-full items-start justify-between gap-3 overflow-hidden rounded-lg border p-4 pr-8 shadow-lg',
-            'bg-background text-foreground',
-            toast.variant === 'error' ? 'border-red-500/40' : 'border-emerald-500/40'
+            'group pointer-events-auto relative flex w-full items-start justify-between gap-3 overflow-hidden rounded-lg border p-4 pr-8 shadow-md',
+            'bg-popover text-popover-foreground',
+            toast.variant === 'error' ? 'border-destructive/40' : 'border-success/40'
           )}
         >
           <div className="flex items-start gap-3">
             {toast.variant === 'error' ? (
-              <ToastPrimitive.Description className="text-red-500 shrink-0">
+              <ToastPrimitive.Description className="text-destructive shrink-0">
                 <X className="h-5 w-5" />
               </ToastPrimitive.Description>
             ) : (
-              <ToastPrimitive.Description className="text-emerald-500 shrink-0">
+              <ToastPrimitive.Description className="text-success shrink-0">
                 <CheckCircle2 className="h-5 w-5" />
               </ToastPrimitive.Description>
             )}
@@ -76,8 +76,8 @@ export function Toaster() {
           </div>
         </ToastPrimitive.Root>
       ))}
-      {/* Below lg, toasts sit above the bottom navigation (AppLayout) */}
-      <ToastPrimitive.Viewport className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-0 z-[100] flex max-h-screen w-full max-w-sm flex-col gap-2 p-4 outline-hidden lg:bottom-0" />
+      {/* Below nav, toasts sit above the bottom navigation (AppLayout) */}
+      <ToastPrimitive.Viewport className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-0 z-[100] flex max-h-screen w-full max-w-sm flex-col gap-2 p-4 outline-hidden nav:bottom-0" />
     </ToastPrimitive.Provider>
   )
 }

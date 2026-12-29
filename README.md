@@ -40,7 +40,7 @@ Your AI Learning Hub. Upload study materials, generate practice tests, create fl
 - 🎴 **Flashcards** - Create and study flashcards with spaced repetition; tick several decks to study them together in one mixed session; practice one or more decks before an exam without changing your schedule; cards you keep forgetting are flagged "Needs attention"; after flipping a card, ask the AI to explain the answer from your deck material and chat about it, or fix the card on the spot
 - 📁 **Subject Organization** - Organize your learning materials by subject
 - 📊 **Progress Tracking** - Track your learning progress and performance
-- 🌗 **Light/Dark Theme** - Follows your system setting by default, with a Sun/Moon toggle
+- 🌗 **Light/Dark Theme** - Follows your system setting, or always light or dark on this device
 - 💾 **Automatic Backups** - Daily snapshot backups of the database, keep 14
 - 🐳 **Single Container** - Easy deployment with Docker
 
@@ -83,7 +83,7 @@ docker compose logs -f
 
 ### 3. Access the App
 
-Open [http://localhost:8001](http://localhost:8001) in your browser. Scio needs Chrome 111, Safari 16.4,
+Open [http://localhost:8001](http://localhost:8001) in your browser. Scio needs Chrome 123, Safari 17.5,
 Firefox 128 or newer.
 
 #### Behind a reverse proxy (Traefik, nginx, Caddy)
@@ -333,7 +333,7 @@ scio/
 - **Backend**: FastAPI, SQLAlchemy, SQLite, aiosqlite
 - **Frontend**: React 19, TypeScript, Tailwind CSS 4, TanStack Query
 - **AI**: OpenRouter API (access to multiple LLM providers)
-- **Theming**: Light/dark via semantic CSS variables — follows the system setting by default, with a Sun/Moon toggle persisting the choice in localStorage (`scio-theme`)
+- **Theming**: Shared design tokens (`frontend/src/tokens.css`), light and dark; the choice is stored in localStorage (`scio-theme`)
 - **Container**: Docker with multi-stage build
 
 ## Troubleshooting

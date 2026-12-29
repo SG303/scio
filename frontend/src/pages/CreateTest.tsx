@@ -523,7 +523,7 @@ function CreateTestWizard({
               <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
                 <input
                   type="checkbox"
-                  className="mt-0.5 h-4 w-4 accent-primary"
+                  className="mt-0.5 h-4 w-4 accent-brand"
                   checked={saveAsTemplate}
                   onChange={(e) => setSaveAsTemplate(e.target.checked)}
                   disabled={isGenerating}

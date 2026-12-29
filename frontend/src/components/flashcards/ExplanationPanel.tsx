@@ -123,7 +123,7 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
         <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
           <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-input md:hidden" aria-hidden />
           <div className="flex items-center gap-2 border-b px-4 py-2.5">
-            <Sparkles className="h-4 w-4 text-primary" aria-hidden />
+            <Sparkles className="h-4 w-4 text-brand" aria-hidden />
             <h2 className="text-sm font-semibold">Explanation</h2>
             <Button
               variant="ghost"
@@ -182,7 +182,7 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
                 )}
                 <button
                   type="button"
-                  className="flex items-center gap-1 rounded text-primary hover:underline focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  className="flex items-center gap-1 rounded text-brand underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                   onClick={() => runExplain(true)}
                   disabled={disabled}
                 >
@@ -201,7 +201,7 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
               className={cn(
                 'max-w-[88%] whitespace-pre-line rounded-xl px-3 py-2 text-sm leading-relaxed',
                 message.role === 'user'
-                  ? 'self-end rounded-br-sm bg-primary text-primary-foreground'
+                  ? 'self-end rounded-br-sm bg-brand text-brand-foreground'
                   : 'self-start rounded-bl-sm bg-muted',
               )}
             >

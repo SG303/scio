@@ -3,14 +3,14 @@
 
 // Card states: one series palette for the deck pages and the Stats charts.
 export const cardStates = [
-  { key: 'new', label: 'New', className: 'bg-primary/40' },
+  { key: 'new', label: 'New', className: 'bg-brand/40' },
   { key: 'learning', label: 'Learning', className: 'bg-warning' },
   { key: 'review', label: 'Review', className: 'bg-success' },
 ] as const
 
 /** Dot/fill class for a card's state; relearning counts as learning. */
 export function cardStateClass(state: string): string {
-  if (state === 'new') return 'bg-primary/40'
+  if (state === 'new') return 'bg-brand/40'
   if (state === 'learning' || state === 'relearning') return 'bg-warning'
   if (state === 'review') return 'bg-success'
   return 'bg-muted-foreground/40'
@@ -38,9 +38,9 @@ export const ratingStyles = [
     rating: 3,
     key: 'good',
     label: 'Good',
-    text: 'text-primary',
-    fill: 'bg-primary',
-    button: 'hover:border-primary/50 hover:bg-primary/5',
+    text: 'text-brand',
+    fill: 'bg-brand',
+    button: 'hover:border-brand/50 hover:bg-brand/5',
   },
   {
     rating: 4,

@@ -421,7 +421,7 @@ export default function SubjectDetail() {
                     <p className="truncate text-xs text-muted-foreground">
                       {deck.total_cards} cards
                       {deck.due_cards > 0 && (
-                        <> · <span className="font-medium text-primary">{deck.due_cards} due</span></>
+                        <> · <span className="font-medium text-brand">{deck.due_cards} due</span></>
                       )}
                       {deck.new_cards > 0 && <> · {deck.new_cards} new</>}
                     </p>

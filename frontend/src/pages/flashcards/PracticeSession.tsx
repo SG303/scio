@@ -258,7 +258,7 @@ export default function PracticeSession() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-8 shrink-0 text-primary hover:text-primary"
+                      className="h-8 shrink-0 text-brand hover:text-brand"
                       onClick={() => setEditingCard(card)}
                       disabled={!online}
                     >
@@ -325,7 +325,7 @@ export default function PracticeSession() {
         </Button>
         <h1 className="flex min-w-0 items-center gap-2 text-sm font-medium">
           <span className="max-w-[30vw] truncate sm:max-w-xs">{roundTitle}</span>
-          <span className="shrink-0 rounded-full border border-primary/35 bg-primary/5 px-2 py-px text-[11px] font-medium text-primary">
+          <span className="shrink-0 rounded-full border border-brand/35 bg-brand/5 px-2 py-px text-[11px] font-medium text-brand">
             Practice
           </span>
         </h1>
@@ -337,7 +337,7 @@ export default function PracticeSession() {
 
       <Progress value={progress} className="h-1 rounded-none" />
       <p className="flex items-center justify-center gap-1.5 border-b bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">
-        <Info className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
+        <Info className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden />
         Practice mode: does not affect your schedule
       </p>
 

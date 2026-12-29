@@ -310,7 +310,7 @@ export default function DeckDetail() {
               {/* Practice works with nothing due; it never changes the schedule */}
               <Button
                 variant="outline"
-                className="border-primary/40 text-primary hover:bg-primary/5 hover:text-primary"
+                className="border-brand/40 text-brand hover:bg-brand/5 hover:text-brand"
                 disabled={deck.total_cards === 0}
                 onClick={() => setShowPracticeDialog(true)}
               >

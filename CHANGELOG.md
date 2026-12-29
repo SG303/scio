@@ -6,6 +6,37 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.20.0] - 2026-12-29
+
+### Added
+
+- Appearance can follow the system again after you switched it: "System",
+  "Light" or "Dark", per device.
+- The installed version is shown in the sidebar and under "More".
+
+### Changed
+
+- New typeface, colours and navigation, shared with my other apps. All pages and
+  functions are where they were, except:
+  - On a PC, everything is in a sidebar on the left, with direct links to
+    documents and statistics.
+  - On a phone, the bar at the bottom has a fifth entry "More" with documents,
+    statistics, settings and the appearance. The plus sign for new tests and
+    decks is at the top.
+- Fonts come from Scio itself. The browser no longer contacts Google, and the
+  text looks the same without a connection.
+
+### Fixed
+
+- Opening the note editor on a page that was still open during an update no
+  longer ends in an error; Scio loads the new version instead.
+
+### Upgrade notes
+
+- Scio now needs Chrome 123, Safari 17.5, Firefox 128 or newer.
+- An installed app shows the new look from the second time you open it after the
+  update. Ratings that wait on your device are kept.
+
 ## [v0.19.0] - 2026-12-29
 
 ### Added

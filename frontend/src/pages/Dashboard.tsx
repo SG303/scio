@@ -233,7 +233,7 @@ export default function Dashboard() {
                 <div className="flex items-start justify-between gap-3">
                   <h3 className="truncate text-sm font-medium">{subject.title}</h3>
                   {subject.due_cards > 0 ? (
-                    <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium tabular-nums text-primary">
+                    <span className="shrink-0 rounded-full bg-brand/10 px-2 py-0.5 text-xs font-medium tabular-nums text-brand">
                       {subject.due_cards} due
                     </span>
                   ) : (

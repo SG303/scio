@@ -24,19 +24,19 @@ export function OptionCard({ selected, onClick, indicator, disabled, children }:
       className={cn(
         'flex w-full items-start gap-3 rounded-lg border p-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-        selected ? 'border-primary ring-1 ring-primary' : !disabled && 'hover:bg-accent/60'
+        selected ? 'border-brand ring-1 ring-brand' : !disabled && 'hover:bg-accent/60'
       )}
     >
       <span
         className={cn(
           'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border transition-colors',
           indicator === 'radio' ? 'rounded-full' : 'rounded-[4px]',
-          selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background'
+          selected ? 'border-brand bg-brand text-brand-foreground' : 'border-input bg-background'
         )}
       >
         {selected &&
           (indicator === 'radio' ? (
-            <span className="h-1.5 w-1.5 rounded-full bg-primary-foreground" />
+            <span className="h-1.5 w-1.5 rounded-full bg-brand-foreground" />
           ) : (
             <Check className="h-3 w-3" strokeWidth={3} />
           ))}

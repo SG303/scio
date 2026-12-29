@@ -27,7 +27,7 @@ export function TestRow({ test, scores, actions, badge }: TestRowProps) {
         {test.status === 'completed' ? (
           <CheckCircle2 className="text-success" />
         ) : test.status === 'in_progress' ? (
-          <Clock className="text-primary" />
+          <Clock className="text-brand" />
         ) : (
           <Circle />
         )}
@@ -52,7 +52,7 @@ export function TestRow({ test, scores, actions, badge }: TestRowProps) {
             {test.score}%
           </span>
         ) : test.status === 'in_progress' ? (
-          <span className="font-medium text-primary">Continue</span>
+          <span className="font-medium text-brand">Continue</span>
         ) : (
           <span className="text-muted-foreground">Start</span>
         )}

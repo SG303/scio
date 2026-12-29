@@ -100,7 +100,7 @@ export default function Stats() {
               <div
                 className={cn(
                   'w-full rounded-t-sm transition-colors',
-                  day.reviews > 0 ? 'bg-primary group-hover:bg-primary/80' : 'bg-border'
+                  day.reviews > 0 ? 'bg-brand group-hover:bg-brand/80' : 'bg-border'
                 )}
                 style={{
                   height: day.reviews > 0 ? `${Math.max((day.reviews / maxReviews) * 85, 3)}%` : '2px',
@@ -193,7 +193,7 @@ export default function Stats() {
                   </div>
                   <div className="h-1 overflow-hidden rounded-full bg-secondary">
                     <div
-                      className="h-full rounded-full bg-primary"
+                      className="h-full rounded-full bg-brand"
                       style={{ width: `${((deck.avg_time_ms ?? 0) / maxDeckTime) * 100}%` }}
                     />
                   </div>

@@ -15,7 +15,8 @@ export function NeedsAttentionBadge({ lapses, className }: { lapses: number; cla
       )}
     >
       <TriangleAlert className="h-3 w-3" aria-hidden />
-      Needs attention
+      {/* Phones: only the icon, the question needs the room */}
+      <span className="sr-only sm:not-sr-only">Needs attention</span>
     </span>
   )
 }
