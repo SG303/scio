@@ -3,10 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from '@/components/Toaster'
 import {
-  FileText,
   Plus,
   Trash2,
-  Sparkles,
   Loader2,
   Copy,
   ChevronDown,
@@ -28,15 +26,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { documentsApi, modelsApi, testsApi } from '@/services/api'
-import { cn, getScoreColor } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 import { CHOICES_COUNT_OPTIONS, QUESTION_COUNT_OPTIONS, DEFAULT_NUM_QUESTIONS, DEFAULT_NUM_CHOICES, queryKeys } from '@/lib/constants'
 import { ScoreSparkline } from '@/components/ScoreSparkline'
 import { QueryState } from '@/components/QueryState'
-import { PageHeader, SectionHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
-import { List, ListIcon, ListRow, RowActions } from '@/components/List'
+import { List, ListRow, RowActions, RowText, textButtonClass } from '@/components/List'
+import { SummaryList } from '@/components/SummaryList'
 import { StepIndicator } from '@/components/StepIndicator'
-import { SectionTabs, settingsTabs } from '@/components/SectionTabs'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { OptionCard, ModelOptionLabel } from '@/components/OptionCard'
 import { DocumentPicker } from '@/components/DocumentPicker'
 import type { TestConfig } from '@/types'
@@ -128,7 +128,7 @@ export default function TestTemplates() {
       setDeletingTemplate(null)
     },
     onError: () => {
-      toast.error('Could not delete the template.')
+      toast.error(t.templates.deleteFailed)
     },
   })
   
@@ -163,7 +163,7 @@ export default function TestTemplates() {
         custom_prompt: formData.custom_prompt || null,
       })
     } catch {
-      toast.error('Could not create the template. Please try again.')
+      toast.error(t.templates.createFailed)
     }
   }
   
@@ -175,7 +175,7 @@ export default function TestTemplates() {
         data: formData,
       })
     } catch {
-      toast.error('Could not save the template. Please try again.')
+      toast.error(t.templates.saveFailed)
     }
   }
   
@@ -207,7 +207,7 @@ export default function TestTemplates() {
   
   const getModelName = (modelId: number) => {
     const model = models.find((m) => m.id === modelId)
-    return model?.name || 'Unknown Model'
+    return model?.name || t.templates.unknownModel
   }
   
   const canProceedStep2 = formData.ai_model_id > 0 && formData.title.trim() !== ''
@@ -218,36 +218,36 @@ export default function TestTemplates() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <SectionTabs tabs={settingsTabs} label="Settings section" />
-
+    <div>
       <PageHeader
-        title="Test Templates"
-        description="Reusable settings for practice tests. Use a template when creating a test."
+        back={{ to: '/settings', label: t.nav.settings }}
+        title={t.templates.title}
+        description={t.templates.intro}
         actions={
-          <Button onClick={() => setShowCreateDialog(true)}>
-            <Plus className="h-4 w-4 mr-2" />
-            New Template
-          </Button>
+          templates.length > 0 && (
+            <Button variant="outline" onClick={() => setShowCreateDialog(true)}>
+              <Plus className="h-4 w-4 mr-2" />
+              {t.templates.add}
+            </Button>
+          )
         }
       />
 
       {templates.length === 0 ? (
         <EmptyState
           icon={Copy}
-          title="No templates yet"
-          description="Create a template here, or tick “Save these settings as a template” when creating a test."
+          title={t.templates.empty}
+          description={t.templates.emptyText}
+          className="mt-6"
           action={
             <Button onClick={() => setShowCreateDialog(true)}>
               <Plus className="h-4 w-4 mr-2" />
-              Create Your First Template
+              {t.templates.add}
             </Button>
           }
         />
       ) : (
-        <section className="space-y-3">
-          <SectionHeader title="Templates" meta={templates.length} />
-          <List>
+          <List className="mt-6">
             {templates.map((template) => {
               // P5.1: score trend from completed tests of this template
               const scores = scoresByTemplate.get(template.id) ?? []
@@ -255,46 +255,38 @@ export default function TestTemplates() {
               return (
                 <div key={template.id}>
                   <ListRow>
-                    <ListIcon>
-                      <Copy />
-                    </ListIcon>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-sm font-medium">{template.title}</h3>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {template.num_questions} questions · {template.num_choices} choices ·{' '}
-                        {getModelName(template.ai_model_id)} ·{' '}
-                        {template.document_ids.length > 0
-                          ? `${template.document_ids.length} document${template.document_ids.length > 1 ? 's' : ''}`
-                          : 'Topic-based'}
-                      </p>
-                    </div>
+                    <RowText
+                      title={template.title}
+                      details={[
+                        t.count.questions(template.num_questions),
+                        t.count.choices(template.num_choices),
+                        getModelName(template.ai_model_id),
+                        template.document_ids.length > 0
+                          ? t.count.documents(template.document_ids.length)
+                          : t.templates.topicOnly,
+                      ].join(', ')}
+                    />
                     {scores.length >= 2 && (
                       <div
                         className="hidden shrink-0 items-center gap-3 text-muted-foreground md:flex"
-                        title="Score trend (recent tests)"
                       >
                         <ScoreSparkline scores={scores} />
-                        <span className="w-24 text-xs">
-                          <span className={cn('font-semibold tabular-nums', getScoreColor(scores[scores.length - 1]))}>
-                            {scores[scores.length - 1]}%
-                          </span>{' '}
-                          last
+                        <span className="text-[13px]">
+                          {t.templates.lastScore} {t.percent(scores[scores.length - 1])}
                         </span>
                       </div>
                     )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0"
+                    <button
+                      type="button"
+                      className={cn(textButtonClass, 'shrink-0')}
                       onClick={() => navigate(`/create?template=${template.id}`)}
                     >
-                      <Sparkles className="h-4 w-4 sm:mr-2" />
-                      <span className="sr-only sm:not-sr-only">Use Template</span>
-                    </Button>
-                    <RowActions label={`Actions for ${template.title}`}>
+                      {t.templates.use}
+                    </button>
+                    <RowActions label={t.moreFor(template.title)}>
                       <DropdownMenuItem onClick={() => handleOpenEditDialog(template)}>
                         <Pencil className="h-4 w-4 mr-2" />
-                        Edit
+                        {t.edit}
                       </DropdownMenuItem>
                       {template.custom_prompt && (
                         <DropdownMenuItem onClick={() => toggleExpanded(template.id)}>
@@ -303,7 +295,7 @@ export default function TestTemplates() {
                           ) : (
                             <ChevronDown className="h-4 w-4 mr-2" />
                           )}
-                          {isExpanded ? 'Hide custom prompt' : 'Show custom prompt'}
+                          {isExpanded ? t.templates.hidePrompt : t.templates.showPrompt}
                         </DropdownMenuItem>
                       )}
                       <DropdownMenuSeparator />
@@ -312,23 +304,19 @@ export default function TestTemplates() {
                         onClick={() => setDeletingTemplate(template)}
                       >
                         <Trash2 className="h-4 w-4 mr-2" />
-                        Delete
+                        {t.delete}
                       </DropdownMenuItem>
                     </RowActions>
                   </ListRow>
                   {template.custom_prompt && isExpanded && (
-                    <div className="px-4 pb-4 sm:pl-16">
-                      <p className="mb-1.5 text-xs font-medium text-muted-foreground">Custom prompt</p>
-                      <div className="whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-sm">
-                        {template.custom_prompt}
-                      </div>
-                    </div>
+                    <p className="max-w-[65ch] whitespace-pre-wrap pb-4 text-[15px] leading-relaxed">
+                      {template.custom_prompt}
+                    </p>
                   )}
                 </div>
               )
             })}
           </List>
-        </section>
       )}
 
       {/* Create Template Dialog */}
@@ -338,16 +326,12 @@ export default function TestTemplates() {
       }}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editingTemplate ? 'Edit Test Template' : 'Create Test Template'}</DialogTitle>
-            <DialogDescription>
-              {editingTemplate
-                ? 'Update your template settings'
-                : 'Set up a reusable template for generating practice tests'}
-            </DialogDescription>
+            <DialogTitle>{editingTemplate ? t.templates.editTitle : t.templates.createTitle}</DialogTitle>
+            <DialogDescription>{t.templates.intro}</DialogDescription>
           </DialogHeader>
           
           <StepIndicator
-            steps={['Documents', 'Configure', 'Custom Prompt']}
+            steps={[t.templates.stepDocuments, t.templates.stepSettings, t.templates.prompt]}
             current={createStep}
             className="py-2"
           />
@@ -356,18 +340,11 @@ export default function TestTemplates() {
           {createStep === 1 && (
             <div className="space-y-4">
               {documents.length === 0 ? (
-                <EmptyState
-                  icon={FileText}
-                  title="No documents available"
-                  description="The template will be topic-based."
-                  className="py-8"
-                />
+                <EmptyState title={t.templates.noDocuments} description={t.templates.noDocumentsText} />
               ) : (
                 <>
                   {formData.document_ids.length === 0 && (
-                    <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-                      No documents selected. Template will generate questions based on the title/topic.
-                    </p>
+                    <p className="text-muted-foreground">{t.templates.noneSelected}</p>
                   )}
                   <DocumentPicker
                     documents={documents}
@@ -384,18 +361,18 @@ export default function TestTemplates() {
           {createStep === 2 && (
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="title">Template Name / Topic</Label>
+                <Label htmlFor="title">{t.templates.name}</Label>
                 <Input
                   id="title"
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g., AWS Solutions Architect Daily Practice"
+                  placeholder={t.templates.namePlaceholder}
                 />
               </div>
               
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label>Default Questions</Label>
+                  <Label>{t.templates.questions}</Label>
                   <Select
                     value={String(formData.num_questions)}
                     onValueChange={(v) => setFormData({ ...formData, num_questions: parseInt(v) })}
@@ -406,7 +383,7 @@ export default function TestTemplates() {
                     <SelectContent>
                       {QUESTION_COUNT_OPTIONS.map((n) => (
                         <SelectItem key={n} value={String(n)}>
-                          {n} questions
+                          {t.count.questions(n)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -414,7 +391,7 @@ export default function TestTemplates() {
                 </div>
                 
                 <div className="space-y-2">
-                  <Label>Choices per Question</Label>
+                  <Label>{t.templates.choices}</Label>
                   <Select
                     value={String(formData.num_choices)}
                     onValueChange={(v) => setFormData({ ...formData, num_choices: parseInt(v) })}
@@ -425,7 +402,7 @@ export default function TestTemplates() {
                     <SelectContent>
                       {CHOICES_COUNT_OPTIONS.map((n) => (
                         <SelectItem key={n} value={String(n)}>
-                          {n} choices
+                          {t.count.choices(n)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -434,8 +411,8 @@ export default function TestTemplates() {
               </div>
               
               <div className="space-y-2">
-                <Label>AI Model</Label>
-                <div className="grid max-h-56 gap-2 overflow-y-auto p-0.5">
+                <Label>{t.models.label}</Label>
+                <div className="grid max-h-56 gap-2 overflow-y-auto p-0.5" role="radiogroup" aria-label={t.models.label}>
                   {models.map((model) => (
                     <OptionCard
                       key={model.id}
@@ -455,47 +432,33 @@ export default function TestTemplates() {
           {createStep === 3 && (
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="custom_prompt">Custom Prompt (Optional)</Label>
+                <Label htmlFor="custom_prompt">{t.optional(t.templates.prompt)}</Label>
                 <Textarea
                   id="custom_prompt"
                   value={formData.custom_prompt}
                   onChange={(e) => setFormData({ ...formData, custom_prompt: e.target.value })}
-                  placeholder="Add custom instructions for the AI, e.g.:
-- Focus on scenario-based questions
-- Include questions about best practices
-- Make questions progressively harder
-- Focus on security and networking topics"
+                  placeholder={t.templates.promptPlaceholder}
                   rows={6}
                 />
-                <p className="text-xs text-muted-foreground">
-                  Add specific instructions to customize how questions are generated. Leave empty to use default behavior.
-                </p>
+                <p className="text-[13px] text-muted-foreground">{t.templates.promptNote}</p>
               </div>
               
-              {/* Summary */}
-              <div className="space-y-2">
-                <h4 className="text-sm font-medium">Template summary</h4>
-                <dl className="[&>*+*]:border-t rounded-lg border text-sm">
-                  {([
-                    ['Name', formData.title],
-                    ['Documents', formData.document_ids.length > 0 ? `${formData.document_ids.length} selected` : 'Topic-based'],
-                    ['Default questions', formData.num_questions],
-                    ['AI model', getModelName(formData.ai_model_id)],
-                  ] as const).map(([label, value]) => (
-                    <div key={label} className="flex justify-between gap-4 px-3 py-2">
-                      <dt className="text-muted-foreground">{label}</dt>
-                      <dd className="truncate text-right font-medium">{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
+              <SummaryList
+                title={t.templates.summary}
+                rows={[
+                  [t.templates.summaryName, formData.title],
+                  [t.templates.stepDocuments, formData.document_ids.length || t.templates.topicOnly],
+                  [t.templates.questions, formData.num_questions],
+                  [t.models.label, getModelName(formData.ai_model_id)],
+                ]}
+              />
             </div>
           )}
           
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             {createStep > 1 && (
               <Button variant="outline" onClick={() => setCreateStep(createStep - 1)}>
-                Back
+                {t.back}
               </Button>
             )}
             {createStep < 3 ? (
@@ -503,7 +466,7 @@ export default function TestTemplates() {
                 onClick={() => setCreateStep(createStep + 1)}
                 disabled={createStep === 2 && !canProceedStep2}
               >
-                Continue
+                {t.continue}
               </Button>
             ) : (
               <Button
@@ -513,10 +476,10 @@ export default function TestTemplates() {
                 {createMutation.isPending || updateMutation.isPending ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    {editingTemplate ? 'Saving...' : 'Creating...'}
+                    {editingTemplate ? t.saving : t.templates.creating}
                   </>
                 ) : (
-                  editingTemplate ? 'Save Changes' : 'Create Template'
+                  editingTemplate ? t.save : t.templates.create
                 )}
               </Button>
             )}
@@ -524,32 +487,15 @@ export default function TestTemplates() {
         </DialogContent>
       </Dialog>
       
-      {/* Delete Template Confirmation */}
-      <Dialog open={deletingTemplate !== null} onOpenChange={() => setDeletingTemplate(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Template</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete "{deletingTemplate?.title}"?
-              {deletingTemplate && deletingTemplate.test_count > 0
-                ? ` ${deletingTemplate.test_count} test${deletingTemplate.test_count !== 1 ? 's' : ''} generated directly from this template will also be deleted.`
-                : ' Tests created from it are not affected.'}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingTemplate(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => deletingTemplate && deleteMutation.mutate(deletingTemplate.id)}
-              disabled={deleteMutation.isPending}
-            >
-              {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={deletingTemplate !== null}
+        title={t.templates.deleteTitle(deletingTemplate?.title ?? '')}
+        text={t.templates.deleteText(deletingTemplate?.test_count ?? 0)}
+        action={t.delete}
+        pending={deleteMutation.isPending}
+        onConfirm={() => deletingTemplate && deleteMutation.mutate(deletingTemplate.id)}
+        onClose={() => setDeletingTemplate(null)}
+      />
     </div>
   )
 }

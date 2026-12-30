@@ -1,6 +1,7 @@
 import { type ClassValue, clsx } from "clsx"
 import { twMerge } from "tailwind-merge"
 import type { AIModel } from "@/types"
+import { locale, t } from "@/lib/i18n"
 import { CHATGPT_SUBSCRIPTION_PREFIX, CLAUDE_SUBSCRIPTION_PREFIX } from "@/lib/constants"
 
 export function cn(...inputs: ClassValue[]) {
@@ -24,22 +25,20 @@ export function parseApiDate(date: string | Date): Date {
   return new Date(hasTime && !hasZone ? `${date}Z` : date)
 }
 
-export function formatDate(date: string | Date): string {
-  return parseApiDate(date).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
+/** "9 Feb 2026", in German "09.02.2026" */
+export function formatDay(date: string | Date): string {
+  return parseApiDate(date).toLocaleDateString(locale(), { dateStyle: 'medium' })
 }
 
-export function formatScore(score: number): string {
-  if (score >= 90) return 'Excellent!'
-  if (score >= 80) return 'Great job!'
-  if (score >= 70) return 'Good work!'
-  if (score >= 60) return 'Keep practicing!'
-  return 'Need more study'
+/** "14:05" */
+export function formatTime(date: string | Date): string {
+  return parseApiDate(date).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })
+}
+
+/** With the time only today: "today at 14:05", otherwise the day. */
+export function formatWhen(date: string | Date): string {
+  const isToday = parseApiDate(date).toDateString() === new Date().toDateString()
+  return isToday ? t.todayAt(formatTime(date)) : formatDay(date)
 }
 
 // Three score bands mapped to the semantic tokens, so scores read the same

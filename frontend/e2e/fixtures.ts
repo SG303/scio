@@ -62,6 +62,9 @@ export function row(page: Page, title: string): Locator {
     .last()
 }
 
+/** The question, and the answer once it is shown; a click shows it. */
+export const card = (page: Page): Locator => page.getByTestId('card')
+
 /** Opens a row's "more" menu and picks an entry. */
 export async function rowAction(page: Page, title: string, action: string) {
   await page.getByRole('button', { name: `Actions for ${title}` }).click()

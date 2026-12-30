@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FileText, Upload, BookOpen, ListChecks, HelpCircle, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,16 +9,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { toast } from '@/components/Toaster'
 import { documentsApi } from '@/services/api'
-import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { Choices } from '@/components/Choices'
 import { SplitChaptersDialog } from '@/components/documents/SplitChaptersDialog'
 import { queryKeys } from '@/lib/constants'
 import type { Document } from '@/types'
 
-export const docTypeConfig = {
-  exam_objectives: { label: 'Exam Objectives', icon: ListChecks },
-  study_guide: { label: 'Study Guide', icon: BookOpen },
-  example_questions: { label: 'Example Questions', icon: HelpCircle },
-}
+export const DOC_TYPES = ['exam_objectives', 'study_guide', 'example_questions'] as const
+
+/** The kind of one document. */
+export const docTypeLabel = (type: string): string =>
+  ({
+    exam_objectives: t.documents.objectives,
+    study_guide: t.documents.guideOne,
+    example_questions: t.documents.examples,
+  })[type] ?? type
 
 const emptyForm = { title: '', doc_type: 'study_guide', content: '' }
 
@@ -61,7 +66,7 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
     // P3.1 (M8): surface failures — previously the dialog closed silently
     // or nothing happened at all
     onError: () => {
-      toast.error('Could not create the document. Please try again.')
+      toast.error(t.documents.createFailed)
     },
   })
 
@@ -73,7 +78,7 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
       handleCreated(document)
     },
     onError: () => {
-      toast.error('Upload failed. Please try again.')
+      toast.error(t.documents.uploadFailed)
     },
   })
 
@@ -101,50 +106,33 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
         <DialogContent className="sm:max-w-[500px]">
           <form onSubmit={handleSubmit}>
             <DialogHeader>
-              <DialogTitle>Add Document</DialogTitle>
-              <DialogDescription>
-                Add study material to use as context for generating tests and flashcards
-              </DialogDescription>
+              <DialogTitle>{t.documents.addTitle}</DialogTitle>
+              <DialogDescription>{t.documents.addText}</DialogDescription>
             </DialogHeader>
             <div className="space-y-4 py-4">
-              {/* Mode Toggle */}
-              <div className="inline-flex rounded-lg bg-muted p-1" role="group" aria-label="Input mode">
-                {([
-                  ['text', FileText, 'Paste Text'],
-                  ['file', Upload, 'Upload File'],
-                ] as const).map(([mode, Icon, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    aria-pressed={addMode === mode}
-                    onClick={() => setAddMode(mode)}
-                    className={cn(
-                      'inline-flex h-8 items-center rounded-md px-3 text-sm font-medium transition-colors',
-                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                      addMode === mode
-                        ? 'bg-background text-foreground shadow-sm'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    <Icon className="h-4 w-4 mr-2" />
-                    {label}
-                  </button>
-                ))}
-              </div>
-  
+              <Choices
+                label={t.documents.mode}
+                options={[
+                  { value: 'text', label: t.documents.paste },
+                  { value: 'file', label: t.documents.upload },
+                ]}
+                value={addMode}
+                onChange={setAddMode}
+              />
+
               <div className="space-y-2">
-                <Label htmlFor="document-title">Title</Label>
+                <Label htmlFor="document-title">{t.documents.name}</Label>
                 <Input
                   id="document-title"
                   value={formData.title}
                   onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  placeholder="e.g., AWS Solutions Architect Study Guide"
+                  placeholder={t.documents.namePlaceholder}
                   required
                 />
               </div>
   
               <div className="space-y-2">
-                <Label htmlFor="document-type">Document Type</Label>
+                <Label htmlFor="document-type">{t.documents.type}</Label>
                 <Select
                   value={formData.doc_type}
                   onValueChange={(value) => setFormData({ ...formData, doc_type: value })}
@@ -153,12 +141,9 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(docTypeConfig).map(([key, config]) => (
-                      <SelectItem key={key} value={key}>
-                        <div className="flex items-center gap-2">
-                          <config.icon className="h-4 w-4 text-muted-foreground" />
-                          {config.label}
-                        </div>
+                    {DOC_TYPES.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {docTypeLabel(type)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -167,19 +152,19 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
   
               {addMode === 'text' ? (
                 <div className="space-y-2">
-                  <Label htmlFor="document-content">Content</Label>
+                  <Label htmlFor="document-content">{t.documents.content}</Label>
                   <Textarea
                     id="document-content"
                     value={formData.content}
                     onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                    placeholder="Paste your study material here..."
-                    className="min-h-[200px] font-mono text-sm"
+                    placeholder={t.documents.contentPlaceholder}
+                    className="min-h-[200px]"
                     required
                   />
                 </div>
               ) : (
                 <div className="space-y-2">
-                  <Label htmlFor="document-file">File</Label>
+                  <Label htmlFor="document-file">{t.documents.file}</Label>
                   <Input
                     id="document-file"
                     type="file"
@@ -187,10 +172,8 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
                     onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                     required
                   />
-                  <p className="text-xs text-muted-foreground">
-                    Supported formats: PDF, DOCX, TXT, Markdown
-                  </p>
-                  <label className="mt-3 flex items-start gap-3 rounded-lg border p-3 text-sm">
+                  <p className="text-[13px] text-muted-foreground">{t.documents.formats}</p>
+                  <label className="mt-4 flex items-start gap-3">
                     <input
                       type="checkbox"
                       className="mt-0.5 h-4 w-4 accent-brand"
@@ -198,11 +181,8 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
                       onChange={(e) => setSplitAfterUpload(e.target.checked)}
                     />
                     <span>
-                      <span className="font-medium">Split into chapters after upload</span>
-                      <span className="block text-xs text-muted-foreground">
-                        For large books: each main chapter becomes its own document, so you can
-                        generate from just the chapters you need. The book is kept.
-                      </span>
+                      <span className="font-medium">{t.documents.splitAfter}</span>
+                      <span className="block text-[13px] text-muted-foreground">{t.documents.splitAfterText}</span>
                     </span>
                   </label>
                 </div>
@@ -210,11 +190,11 @@ export function AddDocumentDialog({ open, onOpenChange, onCreated }: AddDocument
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
+                {t.cancel}
               </Button>
               <Button type="submit" disabled={isSaving}>
                 {isSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                {addMode === 'file' ? 'Upload' : 'Add Document'}
+                {addMode === 'file' ? t.documents.uploadAction : t.save}
               </Button>
             </DialogFooter>
           </form>

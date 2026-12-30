@@ -1,4 +1,5 @@
 import { toast } from '@/components/Toaster'
+import { t } from '@/lib/i18n'
 import { flashcardsApi, ApiError, isSignedOut } from '@/services/api'
 import { isObsolete, isWaiting, type LoggedRating, type StudyList } from '@/lib/openCards'
 import { randomId } from '@/lib/randomId'
@@ -251,7 +252,7 @@ export function removeStudyLists(): void {
 
 /** For a rating that is lost while its card is no longer on screen. */
 export function reportLostRating(): void {
-  toast.error('A rating could not be saved. Its card keeps its old schedule.')
+  toast.error(t.study.lost)
 }
 
 // Ratings being given right now, with what became of them. The server dates

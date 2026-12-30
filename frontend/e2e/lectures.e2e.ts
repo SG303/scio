@@ -63,9 +63,9 @@ test('create a lecture with an image and delete it', async ({ page }) => {
   await expect(dock.getByRole('status')).toHaveText('Saved')
   await dock.getByRole('button', { name: 'Close editor' }).click()
 
-  await expect(row(page, 'Lecture 11 Mar 2026')).toContainText('Edited')
+  await expect(row(page, 'Lecture 11 Mar 2026')).toContainText('edited')
   await rowAction(page, 'Lecture 11 Mar 2026', 'Delete')
-  await page.getByRole('dialog', { name: 'Delete Lecture' }).getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('dialog', { name: 'Delete “Lecture 11 Mar 2026”?' }).getByRole('button', { name: 'Delete' }).click()
   await expect(page.getByText('No lectures yet.')).toBeVisible()
 })
 
@@ -163,7 +163,8 @@ test.describe('text typed right before', () => {
     await dock.getByText('Last words.').click()
     await page.keyboard.press('End')
     await page.keyboard.type(' Newest.')
-    await dock.getByRole('button', { name: 'Compare with the text before formatting' }).click()
+    await dock.getByRole('button', { name: 'More note actions' }).click()
+    await page.getByRole('menuitem', { name: 'Compare with the text before formatting' }).click()
     await expect(dock.getByRole('insertion')).toContainText('Newest.')
   })
 
@@ -176,19 +177,25 @@ test.describe('text typed right before', () => {
   })
 })
 
-test.describe('pictures on other websites', () => {
-  test.use({ allowedErrors: [/example\.com\/moon\.png/] })
+// Not even asked for: a refused request would be an error in the console
+test('pictures on other websites are not loaded and appear as links', async ({ page }) => {
+  const content = 'Look:\n\n![Moon](https://example.com/moon.png)\n\nIn a ![line](https://example.com/moon.png) too.'
+  await page.request.patch('/api/lectures/1', { data: { content } })
+  await page.goto('/subjects/1')
+  await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
+  const editor = page.locator('.ProseMirror')
+  await expect(editor).toContainText('too.')
+  await expect(page.getByText('Pictures on other websites are not loaded')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'https://example.com/moon.png' })).toHaveAttribute('target', '_blank')
+  for (const image of await editor.locator('img').all()) await expect(image).toHaveAttribute('src', /^data:/)
 
-  test('are not loaded and appear as links', async ({ page }) => {
-    await page.request.patch('/api/lectures/1', {
-      data: { content: 'Look:\n\n![Moon](https://example.com/moon.png)\n\nThe end.' },
-    })
-    await page.goto('/subjects/1')
-    await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
-    await expect(page.locator('.ProseMirror')).toContainText('The end.')
-    await expect(page.getByText('Pictures on other websites are not loaded')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'https://example.com/moon.png' })).toHaveAttribute('target', '_blank')
-  })
+  // The note itself keeps the address
+  await editor.getByText('Look:').click()
+  const saved = lectureSaved(page)
+  await page.keyboard.type('And ')
+  await saved
+  const lecture = await (await page.request.get('/api/lectures/1')).json()
+  expect(lecture.content.match(/https:\/\/example\.com\/moon\.png/g)).toHaveLength(2)
 })
 
 test.describe('after an update', () => {

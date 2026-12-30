@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { t } from '@/lib/i18n'
 import { modelsApi, subjectsApi } from '@/services/api'
 import { GenerationStatus } from '@/components/GenerationStatus'
 import { OptionCard, ModelOptionLabel } from '@/components/OptionCard'
@@ -23,7 +24,6 @@ import type { TestConfigInSubject, FlashcardDeckInSubject } from '@/types'
 const CARD_COUNT_OPTIONS = [5, 10, 15, 20, 25, 30]
 
 interface AddToExistingDialogProps {
-  open: boolean
   onClose: () => void
   subjectId: number
   type: 'test' | 'deck'
@@ -32,7 +32,6 @@ interface AddToExistingDialogProps {
 }
 
 export default function AddToExistingDialog({
-  open,
   onClose,
   subjectId,
   type,
@@ -42,7 +41,7 @@ export default function AddToExistingDialog({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   
-  const [count, setCount] = useState(type === 'test' ? 10 : 10)
+  const [count, setCount] = useState(10)
   const [aiModelId, setAiModelId] = useState(defaultAiModelId)
   const [customPrompt, setCustomPrompt] = useState('')
   const [isGenerating, setIsGenerating] = useState(false)
@@ -66,7 +65,7 @@ export default function AddToExistingDialog({
       navigate(`/test/${test.id}`)
     },
     onError: (err) => {
-      setError(err instanceof Error ? err.message : 'Failed to add questions')
+      setError(err instanceof Error ? err.message : t.create.addQuestionsFailed)
       setIsGenerating(false)
     },
   })
@@ -86,13 +85,13 @@ export default function AddToExistingDialog({
       navigate(`/flashcards/${response.deck_id}`)
     },
     onError: (err) => {
-      setError(err instanceof Error ? err.message : 'Failed to add cards')
+      setError(err instanceof Error ? err.message : t.create.addCardsFailed)
       setIsGenerating(false)
     },
   })
 
   const handleClose = () => {
-    setCount(type === 'test' ? 10 : 10)
+    setCount(10)
     setAiModelId(defaultAiModelId)
     setCustomPrompt('')
     setError(null)
@@ -114,30 +113,28 @@ export default function AddToExistingDialog({
   const canGenerate = aiModelId !== null
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open onOpenChange={handleClose}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            Add {type === 'test' ? 'Questions' : 'Cards'} to "{item.title}"
+            {type === 'test' ? t.create.addQuestionsTo(item.title) : t.create.addCardsTo(item.title)}
           </DialogTitle>
-          <DialogDescription>
-            Generate new {type === 'test' ? 'questions' : 'cards'} that are different from existing ones.
-          </DialogDescription>
+          <DialogDescription>{t.create.addText}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
           {/* Count Selection */}
           <div className="space-y-2">
-            <Label>Number of {type === 'test' ? 'Questions' : 'Cards'}</Label>
+            <Label htmlFor="add-count">{type === 'test' ? t.templates.questions : t.create.cardCount}</Label>
             <Select value={String(count)} onValueChange={(v) => setCount(parseInt(v))}>
-              <SelectTrigger>
+              <SelectTrigger id="add-count">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {(type === 'test' ? QUESTION_COUNT_OPTIONS.slice(0, -2) : CARD_COUNT_OPTIONS).map(
                   (n) => (
                     <SelectItem key={n} value={String(n)}>
-                      {n} {type === 'test' ? 'questions' : 'cards'}
+                      {type === 'test' ? t.count.questions(n) : t.count.cards(n)}
                     </SelectItem>
                   )
                 )}
@@ -147,8 +144,8 @@ export default function AddToExistingDialog({
 
           {/* AI Model */}
           <div className="space-y-2">
-            <Label>AI Model</Label>
-            <div className="grid max-h-56 gap-2 overflow-y-auto p-0.5" role="radiogroup" aria-label="AI Model">
+            <Label>{t.models.label}</Label>
+            <div className="grid max-h-56 gap-2 overflow-y-auto p-0.5" role="radiogroup" aria-label={t.models.label}>
               {models.map((model) => (
                 <OptionCard
                   key={model.id}
@@ -164,28 +161,18 @@ export default function AddToExistingDialog({
 
           {/* Custom Prompt */}
           <div className="space-y-2">
-            <Label htmlFor="custom_prompt">Custom Instructions (Optional)</Label>
+            <Label htmlFor="custom_prompt">{t.optional(t.templates.prompt)}</Label>
             <Textarea
               id="custom_prompt"
               value={customPrompt}
               onChange={(e) => setCustomPrompt(e.target.value)}
-              placeholder={
-                type === 'test'
-                  ? 'e.g., Focus on advanced topics, include scenario-based questions...'
-                  : 'e.g., Focus on practical applications, include code examples...'
-              }
+              placeholder={t.templates.promptPlaceholder}
               rows={2}
             />
           </div>
 
-          {/* Info about duplicate prevention */}
-          <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-            The AI will be informed about existing {type === 'test' ? 'questions' : 'cards'} to
-            avoid generating duplicates.
-          </p>
-
           {error && (
-            <div className="rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+            <div className="text-destructive" role="alert">
               {error}
             </div>
           )}
@@ -195,18 +182,18 @@ export default function AddToExistingDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={handleClose} disabled={isGenerating}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button onClick={handleGenerate} disabled={!canGenerate || isGenerating}>
             {isGenerating ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                Generating...
+                {t.create.generating}
               </>
             ) : (
               <>
                 <Sparkles className="h-4 w-4 mr-2" />
-                Add {type === 'test' ? 'Questions' : 'Cards'}
+                {type === 'test' ? t.subjects.addQuestions : t.subjects.addCards}
               </>
             )}
           </Button>

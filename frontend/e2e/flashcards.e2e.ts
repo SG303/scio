@@ -1,35 +1,34 @@
-import { choose, expect, row, rowAction, test, toast } from './fixtures'
+import { card, choose, expect, row, test, toast } from './fixtures'
 
 test('study a deck with keyboard and buttons, resume after a reload', async ({ page }) => {
   await page.goto('/flashcards')
-  await expect(row(page, 'Planets')).toContainText('3 due')
-  await row(page, 'Planets').getByRole('link', { name: 'Study', exact: true }).click()
+  await expect(row(page, 'Planets')).toContainText('Study 3')
+  await row(page, 'Planets').getByRole('link', { name: 'Planets: Study 3' }).click()
 
-  // Before the flip, answer and ratings are out of reach (also for Tab)
-  const card = page.getByRole('button', { name: 'Show answer' })
-  await expect(card).toContainText('Which planet is known as the Red Planet?')
+  // The answer and the ratings come with "Show answer"
+  await expect(card(page)).toContainText('Which planet is known as the Red Planet?')
+  await expect(page.getByRole('button', { name: 'Show answer' })).toBeVisible()
+  await expect(page.getByTestId('answer')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Good' })).toHaveCount(0)
-  await card.focus()
-  await page.keyboard.press('Tab')
-  await expect(page.locator('button:focus', { hasText: /Explain|Edit card|Again|Hard|Good|Easy/ })).toHaveCount(0)
   await page.keyboard.press('3')
   await expect(page.getByText('3 left')).toBeVisible()
 
   await page.keyboard.press('Space')
-  await expect(page.getByRole('button', { name: 'Hide answer' })).toContainText('Mars')
+  await expect(page.getByTestId('answer')).toHaveText('Mars')
   await expect(page.getByRole('button', { name: /^Again/ })).toContainText('10m')
   await page.keyboard.press('3')
-  await expect(page.getByText('1 reviewed · 2 left')).toBeVisible()
+  await expect(page.getByText('2 left')).toBeVisible()
+  await expect(page.getByText('Previous card: see again in')).toBeVisible()
 
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Continue your study session?' })).toBeVisible()
   await page.getByRole('button', { name: 'Continue Session' }).click()
 
   // New cards: Easy finishes at once, Again brings the card back early
-  await expect(page.getByRole('button', { name: 'Show answer' })).toContainText('third planet')
+  await expect(card(page)).toContainText('third planet')
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: /^Easy/ }).click()
-  await expect(page.getByRole('button', { name: 'Show answer' })).toContainText('brightest rings')
+  await expect(card(page)).toContainText('brightest rings')
   await page.getByRole('button', { name: 'Show answer' }).click()
   await page.getByRole('button', { name: /^Again/ }).click()
   await expect(page.getByText('Early – due again in a few minutes')).toBeVisible()
@@ -39,8 +38,25 @@ test('study a deck with keyboard and buttons, resume after a reload', async ({ p
   await expect(page).toHaveURL(/\/flashcards\/session-complete\?session=\d+/)
   await expect(page.getByRole('img', { name: 'Again 1, Hard 0, Good 1, Easy 2' })).toBeVisible()
   await page.getByRole('link', { name: 'All Decks' }).click()
-  await expect(row(page, 'Planets')).toContainText('All caught up')
-  await expect(row(page, 'Planets').getByRole('button', { name: 'Study', exact: true })).toBeDisabled()
+  await expect(row(page, 'Planets')).toContainText('5 cards')
+  await expect(row(page, 'Planets')).not.toContainText('Study')
+})
+
+test('studying from the start page takes everything that is due', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('main')).toContainText('5due')
+  await page.getByRole('link', { name: 'Study', exact: true }).click()
+  await expect(page).toHaveURL('/flashcards/study?decks=1,2')
+  await expect(page.getByText('5 left')).toBeVisible()
+
+  // Tapping the question shows the answer, too
+  await card(page).click()
+  await expect(page.getByTestId('answer')).toBeVisible()
+  // The keys work without a click first; Esc leaves
+  await page.keyboard.press('4')
+  await expect(page.getByText('4 left')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL('/flashcards')
 })
 
 test('explanation panel and editing a card while studying', async ({ page }) => {
@@ -54,24 +70,26 @@ test('explanation panel and editing a card while studying', async ({ page }) => 
 
   await page.getByRole('button', { name: 'Edit card' }).click()
   const dialog = page.getByRole('dialog', { name: 'Edit card' })
-  await dialog.getByLabel('Back').fill('Mars, the fourth planet')
+  await dialog.getByLabel('Answer').fill('Mars, the fourth planet')
   await dialog.getByRole('button', { name: 'Save card' }).click()
-  await expect(page.getByRole('button', { name: 'Hide answer' })).toContainText('Mars, the fourth planet')
+  await expect(page.getByTestId('answer')).toHaveText('Mars, the fourth planet')
 })
 
 test('practice two decks together without changing the schedule', async ({ page }) => {
   await page.goto('/flashcards')
-  await page.getByRole('checkbox', { name: 'Study or practice Planets' }).check()
-  await expect(page.getByRole('button', { name: 'Tick one more deck' })).toBeDisabled()
-  await page.getByRole('checkbox', { name: 'Study or practice Capitals' }).check()
-  await expect(page.getByRole('button', { name: 'Study 2 decks together (5)' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Practice together' }).click()
+  await page.getByRole('button', { name: 'Study several together' }).click()
+  await expect(page.getByRole('button', { name: 'Study 0' })).toBeDisabled()
+  await page.getByRole('checkbox', { name: 'Planets' }).click()
+  await page.getByRole('checkbox', { name: 'Capitals' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Planets' })).toBeChecked()
+  await expect(page.getByRole('button', { name: 'Study 5' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Practice without scheduling' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Practice 2 decks' })
-  // Jupiter was forgotten four times
+  // Jupiter was forgotten several times
   await expect(dialog.getByRole('radio', { name: 'Weak' })).toBeChecked()
   await dialog.getByRole('radio', { name: 'All' }).click()
-  await dialog.getByRole('button', { name: 'Start practice (7 cards)' }).click()
+  await dialog.getByRole('button', { name: 'Practice 7 cards' }).click()
 
   // Shuffled, so rate by position: the first card again, then everything good
   await page.getByRole('button', { name: 'Show answer' }).click()
@@ -81,56 +99,58 @@ test('practice two decks together without changing the schedule', async ({ page 
     await page.getByRole('button', { name: /^Good/ }).click()
   }
   await expect(page.getByRole('heading', { name: 'Practice complete' })).toBeVisible()
-  await expect(page.getByText('of 7 cards right the first time')).toBeVisible()
+  await expect(page.getByText('of 7 right the first time')).toBeVisible()
   await page.getByRole('button', { name: /decks/i }).click()
-  await expect(row(page, 'Planets')).toContainText('3 due')
+  await expect(row(page, 'Planets')).toContainText('Study 3')
 })
 
 test('manage a deck: cards, settings, import and export', async ({ page }) => {
   await page.goto('/flashcards/1')
+  const cards = page.getByRole('main').getByRole('listitem')
+  await expect(cards).toHaveCount(5)
+  await page.getByRole('button', { name: '1 difficult' }).click()
+  await expect(cards).toHaveCount(1)
+  await expect(cards).toContainText('Difficult, forgotten 5 times')
+  await page.getByRole('button', { name: '5 cards' }).click()
 
-  await page.getByRole('radio', { name: 'Needs attention' }).click()
-  await expect(page.getByRole('button', { name: 'Card actions' })).toHaveCount(1)
-  await page.getByRole('radio', { name: 'All' }).click()
-
-  await page.getByRole('button', { name: 'Add Card' }).click()
-  const add = page.getByRole('dialog', { name: 'Add New Card' })
-  await add.getByLabel('Front').fill('Which planet is the smallest?')
-  await add.getByLabel('Back').fill('Mercury')
-  await add.getByRole('button', { name: 'Add Card' }).click()
+  await page.getByRole('button', { name: 'Add new card' }).click()
+  const add = page.getByRole('dialog', { name: 'Add new card' })
+  await add.getByLabel('Question').fill('Which planet is the smallest?')
+  await add.getByLabel('Answer').fill('Mercury')
+  await add.getByRole('button', { name: 'Save' }).click()
   await expect(add).toBeHidden()
 
-  const card = row(page, 'Which planet is the smallest?')
-  await card.getByRole('button', { name: 'Card actions' }).click()
-  await page.getByRole('menuitem', { name: 'Edit' }).click()
-  const edit = page.getByRole('dialog', { name: 'Edit Card' })
-  await edit.getByLabel('Back').fill('Mercury (rocky)')
-  await edit.getByRole('button', { name: 'Save Changes' }).click()
-  await expect(card).toContainText('Mercury (rocky)')
-  await card.getByRole('button', { name: 'Card actions' }).click()
-  await page.getByRole('menuitem', { name: 'Delete' }).click()
-  await page.getByRole('dialog', { name: 'Delete Card' }).getByRole('button', { name: 'Delete' }).click()
-  await expect(card).toHaveCount(0)
+  // A tap on a card opens it
+  const added = cards.filter({ hasText: 'Which planet is the smallest?' })
+  await added.click()
+  const edit = page.getByRole('dialog', { name: 'Edit card' })
+  await edit.getByLabel('Answer').fill('Mercury (rocky)')
+  await edit.getByRole('button', { name: 'Save' }).click()
+  await expect(added).toContainText('Mercury (rocky)')
+  await added.click()
+  await edit.getByRole('button', { name: 'Delete' }).click()
+  await page.getByRole('dialog', { name: 'Delete this card?' }).getByRole('button', { name: 'Delete' }).click()
+  await expect(added).toHaveCount(0)
 
   const more = page.getByRole('button', { name: 'More deck actions' })
   await more.click()
-  await page.getByRole('menuitem', { name: 'Edit Deck' }).click()
-  const settings = page.getByRole('dialog', { name: 'Edit Deck' })
+  await page.getByRole('menuitem', { name: 'Edit deck' }).click()
+  const settings = page.getByRole('dialog', { name: 'Edit deck' })
   await settings.getByLabel('Title').fill('Planets and moons')
   await settings.getByLabel('New cards per day').fill('1')
   await choose(page, settings.getByLabel('Order of new cards'), 'Random')
-  await settings.getByRole('button', { name: 'Save Changes' }).click()
+  await settings.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Planets and moons' })).toBeVisible()
   // One due review and one new card
-  await expect(page.getByRole('link', { name: 'Study (2)' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Study 2' })).toBeVisible()
 
   await more.click()
   await page.getByRole('menuitem', { name: 'Import CSV' }).click()
   const importDialog = page.getByRole('dialog')
   await importDialog.locator('input[type=file]').setInputFiles('e2e/files/cards.csv')
-  await importDialog.getByRole('button', { name: 'Import' }).click()
+  await importDialog.getByRole('button', { name: 'Import', exact: true }).click()
   await expect(toast(page)).toHaveText('Imported 2 cards')
-  await expect(row(page, 'What is a light-year?')).toBeVisible()
+  await expect(cards.filter({ hasText: 'What is a light-year?' })).toBeVisible()
 
   await more.click()
   const download = page.waitForEvent('download')
@@ -140,14 +160,20 @@ test('manage a deck: cards, settings, import and export', async ({ page }) => {
 
 test('assign a deck to a subject and delete a deck', async ({ page }) => {
   await page.goto('/flashcards')
-  await rowAction(page, 'Rivers', 'Assign subject')
+  await row(page, 'Rivers').getByRole('link').click()
+  const more = page.getByRole('button', { name: 'More deck actions' })
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Assign subject' }).click()
   const dialog = page.getByRole('dialog')
   await choose(page, dialog.getByRole('combobox'), 'World Geography')
-  await dialog.getByRole('button', { name: /Save|Assign/ }).click()
-  await expect(row(page, 'Rivers')).toContainText('World Geography')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('main')).toContainText('World Geography')
 
-  await rowAction(page, 'Rivers', 'Delete')
-  await page.getByRole('dialog', { name: 'Delete Deck' }).getByRole('button', { name: 'Delete' }).click()
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Delete deck' }).click()
+  await page.getByRole('dialog', { name: 'Delete “Rivers”?' }).getByRole('button', { name: 'Delete deck' }).click()
+  await expect(page).toHaveURL('/flashcards')
+  await expect(row(page, 'Capitals')).toBeVisible()
   await expect(page.getByText('Rivers', { exact: true })).toHaveCount(0)
 })
 

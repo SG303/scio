@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, CloudOff, History, Layers, Loader2, Target } from 'lucide-react'
-import { Progress } from '@/components/ui/progress'
+import { CheckCircle2, CloudOff, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/EmptyState'
 import { FlashcardStudy } from '@/components/flashcards/FlashcardStudy'
@@ -10,15 +9,17 @@ import { ExplanationPanel } from '@/components/flashcards/ExplanationPanel'
 import { EditCardDialog, type CardContent } from '@/components/flashcards/EditCardDialog'
 import { SignedOutBar } from '@/components/auth/SignedOutBar'
 import { PendingReviewsNotice } from '@/components/flashcards/PendingReviewsNotice'
-import { NeedsAttentionHint } from '@/components/flashcards/NeedsAttention'
+import { CardNotes, StudyHeader } from '@/components/flashcards/StudyHeader'
+import { FullPage } from '@/components/flashcards/FullPage'
+import { textButtonClass } from '@/components/List'
 import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
 import { usePendingReviews } from '@/hooks/usePendingReviews'
 import { flashcardsApi } from '@/services/api'
-import { cn, parseApiDate } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { parseApiDate } from '@/lib/utils'
 import { formatNextReview } from '@/lib/intervals'
 import { incompleteSessionQueryOptions, queryKeys, studyQueueQueryOptions } from '@/lib/constants'
-import { ratingStyles } from '@/lib/studyColors'
 import { parseStudyTarget, studyTargetApi, studyTargetKey, studyTargetPath } from '@/lib/studyTarget'
 import { openCards, waitingRatings, type StudyList } from '@/lib/openCards'
 import { showNext, studyCardKey, type StudyState } from '@/lib/sessionQueue'
@@ -81,7 +82,7 @@ export default function StudySession() {
   const deckId = target?.kind === 'deck' ? String(target.deckId) : undefined
   const isMixed = target?.kind === 'mixed'
   const backPath = deckId ? `/flashcards/${deckId}` : '/flashcards'
-  const backLabel = deckId ? 'Back to deck' : 'Back to decks'
+  const backLabel = deckId ? t.study.toDeck : t.study.toDecks
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -126,8 +127,6 @@ export default function StudySession() {
   usePendingReviews() // render again when a waiting rating is saved or discarded
   // P2.2: pending timeout must not fire after unmount
   const transitionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  // Scrollable card area (short viewports): each new card starts at the top
-  const cardAreaRef = useRef<HTMLDivElement>(null)
   // AI explanation panel: mounted for one card (keeps its chat while
   // closed), so moving to the next card drops it
   const [panelCardId, setPanelCardId] = useState<number | null>(null)
@@ -162,7 +161,6 @@ export default function StudySession() {
 
   const currentKey = study ? studyCardKey(study) : null
   useEffect(() => {
-    cardAreaRef.current?.scrollTo({ top: 0 })
     cardStartTime.current = Date.now()
   }, [currentKey])
 
@@ -326,8 +324,8 @@ export default function StudySession() {
     ? allDecks
         ?.filter((d) => target.deckIds.includes(d.id))
         .map((d) => d.title)
-        .join(' + ') || 'Mixed session'
-    : deck?.title || 'Study Session'
+        .join(' + ') || t.study.mixed
+    : deck?.title || t.study.title
 
   // Submit review mutation
   const reviewMutation = useMutation({
@@ -481,7 +479,7 @@ export default function StudySession() {
     // Wait for exit animation to complete (P2.2: tracked so it can be
     // cleaned up on unmount)
     await new Promise<void>((resolve) => {
-      transitionTimeoutRef.current = setTimeout(resolve, 500)
+      transitionTimeoutRef.current = setTimeout(resolve, 200)
     })
     ratingRef.current = false
 
@@ -604,46 +602,42 @@ export default function StudySession() {
     return () => window.removeEventListener('keydown', onKey)
   })
 
+  const backButton = (
+    <Button variant="outline" onClick={() => navigate(backPath)}>
+      {backLabel}
+    </Button>
+  )
+
   // The URL names no deck (or fewer than two for a mixed session)
   if (!target) {
     return (
-      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
+      <FullPage>
         <EmptyState
-          icon={Layers}
-          title="No decks selected"
-          description="Select at least two decks in the deck list to study them together."
-          className="border-0"
-          action={
-            <Button variant="outline" onClick={() => navigate('/flashcards')}>
-              <ArrowLeft className="h-4 w-4 mr-2" />
-              Back to decks
-            </Button>
-          }
+          title={t.study.noDecks}
+          description={t.study.noDecksText}
+          action={backButton}
         />
-      </div>
+      </FullPage>
     )
   }
 
   // Resume prompt
   if (showResumePrompt) {
     return (
-      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4 text-center">
-        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg border bg-card">
-          <History className="h-5 w-5 text-muted-foreground" />
-        </div>
-        <h2 className="text-xl font-semibold tracking-tight">Continue your study session?</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          You studied {cardsStudiedCount} card{cardsStudiedCount !== 1 ? 's' : ''} earlier today.
-        </p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <Button variant="outline" onClick={handleStartFresh}>
-            Start Fresh
-          </Button>
-          <Button onClick={handleResume}>
-            Continue Session
-          </Button>
-        </div>
-      </div>
+      <FullPage>
+        <EmptyState
+          title={t.study.resumeTitle}
+          description={t.study.resumeText(cardsStudiedCount)}
+          action={
+            <>
+              <Button onClick={handleResume}>{t.study.resume}</Button>
+              <button type="button" className={textButtonClass} onClick={handleStartFresh}>
+                {t.study.startFresh}
+              </button>
+            </>
+          }
+        />
+      </FullPage>
     )
   }
 
@@ -658,9 +652,9 @@ export default function StudySession() {
     || isLoading
   ) {
     return (
-      <div className="fixed inset-0 bg-background z-50 flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
+      <FullPage>
+        <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" aria-label={t.page.loading} />
+      </FullPage>
     )
   }
 
@@ -671,19 +665,9 @@ export default function StudySession() {
     || !listReady
   ) {
     return (
-      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4 text-center">
-        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg border border-destructive/30 bg-destructive/10">
-          <CloudOff className="h-5 w-5 text-destructive" />
-        </div>
-        <h2 className="text-xl font-semibold tracking-tight">Failed to load study session</h2>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          Go back and try again.
-        </p>
-        <Button variant="outline" className="mt-6" onClick={() => navigate(backPath)}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          {backLabel}
-        </Button>
-      </div>
+      <FullPage>
+        <EmptyState icon={CloudOff} title={t.study.failed} description={t.study.failedText} action={backButton} />
+      </FullPage>
     )
   }
 
@@ -691,51 +675,36 @@ export default function StudySession() {
   // finishing: the last rating is saved, the summary comes next
   if (!study || finishing) {
     return (
-      <div className="fixed inset-0 bg-background z-50 flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
+      <FullPage>
+        <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" aria-label={t.page.loading} />
+      </FullPage>
     )
   }
 
   if (!study.current && waiting > 0) {
     return (
-      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
-        <EmptyState
-          icon={CloudOff}
-          title="Ratings still to be saved"
-          description="You rated every card here, but some ratings have not reached the server yet. They stay on this device until they are sent."
-          className="border-0 pb-6"
-        />
-        <PendingReviewsNotice className="w-full max-w-lg" />
-        <Button variant="outline" className="mt-6" onClick={() => navigate(backPath)}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          {backLabel}
-        </Button>
-      </div>
+      <FullPage>
+        <EmptyState icon={CloudOff} title={t.study.waitingTitle} description={t.study.waitingText} />
+        <PendingReviewsNotice className="mb-6" />
+        {backButton}
+      </FullPage>
     )
   }
 
   if (!study.current) {
     return (
-      <div className="fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4">
+      <FullPage>
         <EmptyState
           icon={CheckCircle2}
-          title="All caught up"
-          description="No cards are due for review right now. Check back later, or practice without changing your schedule."
-          className="border-0"
+          title={t.study.caughtUp}
+          description={t.study.caughtUpText}
           action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" onClick={() => navigate(backPath)}>
-                <ArrowLeft className="h-4 w-4 mr-2" />
+            <>
+              {online && <Button onClick={() => setShowPracticeDialog(true)}>{t.study.practiceAnyway}</Button>}
+              <button type="button" className={textButtonClass} onClick={() => navigate(backPath)}>
                 {backLabel}
-              </Button>
-              {online && (
-                <Button onClick={() => setShowPracticeDialog(true)}>
-                  <Target className="h-4 w-4 mr-2" />
-                  Practice anyway
-                </Button>
-              )}
-            </div>
+              </button>
+            </>
           }
         />
         <PracticeDialog
@@ -743,7 +712,7 @@ export default function StudySession() {
           open={showPracticeDialog}
           onOpenChange={setShowPracticeDialog}
         />
-      </div>
+      </FullPage>
     )
   }
 
@@ -759,64 +728,33 @@ export default function StudySession() {
       setPanelOpen(true)
     }
   }
-  // Reviews, not cards: a learning card can come back several times
-  const { remaining } = study
-  const progress = (study.reviewsDone / (study.reviewsDone + remaining)) * 100
+  const alertClass =
+    'flex flex-col gap-3 bg-secondary px-5 py-3 sm:flex-row sm:items-center sm:justify-between'
 
   return (
-    <div className="fixed inset-0 bg-background z-50 flex flex-col">
-      {/* Header - Compact */}
-      <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-2 py-2 sm:px-4 border-b">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleExit}
-          className="justify-self-start text-muted-foreground hover:text-foreground"
-          aria-label="Exit session"
-        >
-          <ArrowLeft className="h-4 w-4 sm:mr-2" />
-          <span className="hidden sm:inline">Exit</span>
-          <kbd className="ml-2 hidden rounded border bg-muted px-1 font-mono text-[11px] font-normal sm:inline">Esc</kbd>
-        </Button>
-        <h1 className="max-w-[40vw] truncate text-sm font-medium sm:max-w-xs">
-          {sessionTitle}
-        </h1>
+    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+      {/* Reviews, not cards: a learning card can come back several times */}
+      <StudyHeader
+        title={sessionTitle}
+        note={isOffline ? t.study.offline : undefined}
+        done={study.reviewsDone}
+        remaining={study.remaining}
+        exitLabel={t.study.exit}
+        onExit={handleExit}
+      />
 
-        <div className="justify-self-end flex items-center gap-3 pr-2 text-sm text-muted-foreground">
-          {isOffline && (
-            <span
-              className="flex items-center gap-1.5 text-xs font-medium text-warning"
-              title="Ratings are saved locally and synced once you're back online"
-            >
-              <CloudOff className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Offline — saved locally</span>
-            </span>
-          )}
-          <span className="tabular-nums" title={`${study.reviewsDone} reviewed in this session`}>
-            <span className="hidden sm:inline">{study.reviewsDone} reviewed · </span>
-            <span className="font-medium text-foreground">{remaining}</span> left
-          </span>
-        </div>
-      </header>
-
-      {/* Progress Bar */}
-      <Progress value={progress} className="h-1 rounded-none" />
-
-      {/* P2.2: exit could not be saved — visible error instead of a silent
-          no-op; the user decides between retry and leaving anyway */}
+      {/* P2.2: exit could not be saved: the user decides between retry and
+          leaving anyway */}
       {exitFailed && (
-        <div
-          className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 m-4 rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive"
-          role="alert"
-        >
-          <span>Could not save your session. Your reviewed cards are already saved.</span>
-          <div className="flex gap-2 shrink-0">
+        <div className={alertClass} role="alert">
+          <span>{t.study.exitFailed}</span>
+          <div className="flex shrink-0 flex-wrap items-center gap-x-5">
             <Button size="sm" onClick={() => { setExitFailed(false); handleExit() }}>
-              Try again
+              {t.tryAgain}
             </Button>
-            <Button size="sm" variant="outline" onClick={() => navigate(backPath)}>
-              Exit anyway
-            </Button>
+            <button type="button" className={textButtonClass} onClick={() => navigate(backPath)}>
+              {t.study.exitAnyway}
+            </button>
           </div>
         </div>
       )}
@@ -824,81 +762,43 @@ export default function StudySession() {
       <SignedOutBar />
 
       {/* Ratings kept on this device; while offline the header says so */}
-      {!isOffline && <PendingReviewsNotice className="mx-4 mt-4" />}
-      {loadedList?.stored === false && (
-        <p className="px-4 pt-2 text-center text-xs text-muted-foreground">
-          This browser could not store the cards, so this session cannot continue offline.
-        </p>
-      )}
-
-      {/* P2.3: real SM-2 interval of the last rated card */}
-      {nextReviewHint && (
-        <p className="text-center text-xs text-muted-foreground py-1.5 border-b">
-          Previous card: see again in {nextReviewHint}
-        </p>
-      )}
-
-      <div className="flex flex-1 min-h-0">
-        {/* Card Area - Takes remaining space; scrolls on short viewports
-            (phone landscape) so the rating row stays reachable */}
-        <div
-          ref={cardAreaRef}
-          className="flex-1 min-w-0 min-h-0 flex flex-col items-center p-4 sm:p-8 overflow-x-hidden overflow-y-auto"
-        >
-          <div className="my-auto flex w-full flex-col items-center">
-            {/* P2.2: inline retry banner for a failed review save */}
-            {saveError && (
-              <div
-                className="mb-4 w-full max-w-2xl rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                role="alert"
-              >
-                <span>
-                  {saveError.reason === 'storage'
-                    ? 'Your rating was not saved: the server is unreachable and this browser could not store it. Free up browser storage or reconnect, then try again.'
-                    : 'Save failed — your rating was not saved.'}
-                </span>
-                <Button size="sm" onClick={handleRetrySave} className="shrink-0">
-                  Try again
-                </Button>
-              </div>
-            )}
-            <div
-              className={cn(
-                'w-full transition-all duration-500 ease-in-out',
-                isTransitioning
-                  ? 'opacity-0 translate-x-[-100px] scale-95'
-                  : 'opacity-100 translate-x-0 scale-100'
-              )}
-            >
-              {/* Learn ahead: only learning cards are left, shown a few
-                  minutes before they are due */}
-              {current.early && (
-                <p className="mx-auto mb-3 w-fit rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
-                  Early – due again in a few minutes
-                </p>
-              )}
-              {/* Problem card: a hint only, editing stays on the card */}
-              {card.needs_attention && <NeedsAttentionHint lapses={card.lapses ?? 0} />}
-              {/* Mixed session: which deck this card belongs to */}
-              {card.deck_title && (
-                <p className="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
-                  <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span className="truncate">{card.deck_title}</span>
-                </p>
-              )}
-              <FlashcardStudy
-                key={currentKey}
-                card={card}
-                onRate={handleRate}
-                isSubmitting={reviewMutation.isPending || isTransitioning}
-                onExplain={toggleExplanation}
-                onEdit={() => setEditingCardId(card.id)}
-                explainOpen={panelVisible}
-                toolsDisabled={toolsDisabled}
-              />
-            </div>
-          </div>
+      {!isOffline && <PendingReviewsNotice />}
+      {/* P2.2: retry for a rating that could not be saved */}
+      {saveError && (
+        <div className={alertClass} role="alert">
+          <span className="text-destructive">
+            {saveError.reason === 'storage' ? t.study.notStorable : t.study.notSaved}
+          </span>
+          <Button size="sm" onClick={handleRetrySave} className="shrink-0">
+            {t.tryAgain}
+          </Button>
         </div>
+      )}
+      {/* P2.3: real SM-2 interval of the last rated card */}
+      {(nextReviewHint || loadedList?.stored === false) && (
+        <p className="px-5 pt-2 text-center text-[13px] text-muted-foreground">
+          {loadedList?.stored === false ? t.study.notStored : t.study.previous(nextReviewHint!)}
+        </p>
+      )}
+
+      <div className="flex min-h-0 flex-1">
+        <FlashcardStudy
+          key={currentKey}
+          card={card}
+          onRate={handleRate}
+          isSubmitting={reviewMutation.isPending || isTransitioning}
+          isLeaving={isTransitioning}
+          onExplain={toggleExplanation}
+          onEdit={() => setEditingCardId(card.id)}
+          explainOpen={panelVisible}
+          toolsDisabled={toolsDisabled}
+        >
+          <CardNotes
+            deck={card.deck_title}
+            early={current.early}
+            lapses={card.needs_attention ? (card.lapses ?? 0) : null}
+          />
+        </FlashcardStudy>
 
         {/* AI explanation: side panel from md up, bottom sheet on phones */}
         {panelCardId === card.id && (
@@ -926,30 +826,6 @@ export default function StudySession() {
           }}
         />
       )}
-
-      {/* Mini stats footer */}
-      <div className="flex justify-center gap-5 sm:gap-6 py-3 border-t text-xs text-muted-foreground">
-        {ratingStyles.map((style) => (
-          <span key={style.key} className="flex items-center gap-1.5">
-            <span
-              className={cn(
-                'h-1.5 w-1.5 rounded-full',
-                sessionStats[style.key] > 0 ? style.fill : 'bg-border'
-              )}
-              aria-hidden
-            />
-            {style.label}
-            <span
-              className={cn(
-                'tabular-nums font-medium',
-                sessionStats[style.key] > 0 ? 'text-foreground' : 'text-muted-foreground'
-              )}
-            >
-              {sessionStats[style.key]}
-            </span>
-          </span>
-        ))}
-      </div>
     </div>
   )
 }

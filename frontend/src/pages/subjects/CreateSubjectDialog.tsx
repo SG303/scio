@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { FileText, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -14,10 +14,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { documentsApi, modelsApi, subjectsApi } from '@/services/api'
+import { t } from '@/lib/i18n'
 import { toast } from '@/components/Toaster'
-import { EmptyState } from '@/components/EmptyState'
+import { SummaryList } from '@/components/SummaryList'
 import { StepIndicator } from '@/components/StepIndicator'
-import { LanguageSelect } from '@/components/LanguageSelect'
+import { LanguageSelect, languageLabel } from '@/components/LanguageSelect'
 import { OptionCard, ModelOptionLabel } from '@/components/OptionCard'
 import { DocumentPicker } from '@/components/DocumentPicker'
 import type { SubjectListItem } from '@/types'
@@ -61,7 +62,7 @@ export default function CreateSubjectDialog({
       handleClose()
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to create subject')
+      toast.error(err instanceof Error ? err.message : t.subjects.createFailed)
     },
   })
 
@@ -73,7 +74,7 @@ export default function CreateSubjectDialog({
       handleClose()
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to save subject')
+      toast.error(err instanceof Error ? err.message : t.subjects.saveFailed)
     },
   })
 
@@ -154,36 +155,32 @@ export default function CreateSubjectDialog({
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            {editingSubject ? 'Edit Subject' : 'Create New Subject'}
+            {editingSubject ? t.subjects.editTitle : t.subjects.createTitle}
           </DialogTitle>
-          <DialogDescription>
-            {editingSubject
-              ? 'Update your subject settings'
-              : 'Set up a subject to organize related learning materials'}
-          </DialogDescription>
+          <DialogDescription>{t.subjects.formText}</DialogDescription>
         </DialogHeader>
 
-        <StepIndicator steps={['Details', 'Documents', 'Model & language']} current={step} className="py-2" />
+        <StepIndicator steps={[t.subjects.stepDetails, t.subjects.stepDocuments, t.subjects.stepModel]} current={step} className="py-2" />
 
         {/* Step 1: Details */}
         {step === 1 && (
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="title">Subject Name</Label>
+              <Label htmlFor="title">{t.subjects.name}</Label>
               <Input
                 id="title"
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                placeholder="e.g., AWS Solutions Architect, Python Programming"
+                placeholder={t.subjects.namePlaceholder}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="description">Description (Optional)</Label>
+              <Label htmlFor="description">{t.optional(t.subjects.description)}</Label>
               <Textarea
                 id="description"
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Brief description of what you're studying..."
+                placeholder={t.subjects.descriptionPlaceholder}
                 rows={3}
               />
             </div>
@@ -193,30 +190,16 @@ export default function CreateSubjectDialog({
         {/* Step 2: Documents */}
         {step === 2 && (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Select documents to use as context for all materials in this subject (optional).
+            <p className="text-muted-foreground">
+              {documents.length === 0 ? t.subjects.noDocumentsYet : t.subjects.documentsText}
             </p>
-            {documents.length === 0 ? (
-              <EmptyState
-                icon={FileText}
-                title="No documents available"
-                description="You can add documents later or generate topic-based content."
-                className="py-8"
+            {documents.length > 0 && (
+              <DocumentPicker
+                documents={documents}
+                selectedIds={formData.document_ids}
+                onToggle={handleDocumentToggle}
+                className="max-h-60 overflow-y-auto p-0.5"
               />
-            ) : (
-              <>
-                {formData.document_ids.length === 0 && (
-                  <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-                    No documents selected. Materials will be generated based on titles/topics.
-                  </p>
-                )}
-                <DocumentPicker
-                  documents={documents}
-                  selectedIds={formData.document_ids}
-                  onToggle={handleDocumentToggle}
-                  className="max-h-60 overflow-y-auto p-0.5"
-                />
-              </>
             )}
           </div>
         )}
@@ -224,15 +207,8 @@ export default function CreateSubjectDialog({
         {/* Step 3: AI Model */}
         {step === 3 && (
           <div className="space-y-4">
-            <p className="text-sm text-muted-foreground">
-              Select a model for this subject. It overrides the global default from Settings and can still be changed per generation.
-            </p>
-            {formData.ai_model_id === null && (
-              <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-                No model selected here. The default model from Settings is used instead.
-              </p>
-            )}
-            <div className="grid max-h-60 gap-2 overflow-y-auto p-0.5" role="radiogroup" aria-label="Default AI Model">
+            <p className="text-muted-foreground">{t.subjects.modelText}</p>
+            <div className="grid max-h-60 gap-2 overflow-y-auto p-0.5" role="radiogroup" aria-label={t.subjects.model}>
               {models.map((model) => (
                 <OptionCard
                   key={model.id}
@@ -254,52 +230,42 @@ export default function CreateSubjectDialog({
               id="subject-language"
               value={formData.language}
               onChange={(language) => setFormData({ ...formData, language })}
-              hint="Questions and cards generated in this subject use this language unless you choose another one."
+              hint={t.subjects.languageHint}
             />
 
-            {/* Summary */}
-            <div className="space-y-2">
-              <h4 className="text-sm font-medium">Summary</h4>
-              <dl className="[&>*+*]:border-t rounded-lg border text-sm">
-                {([
-                  ['Name', formData.title],
-                  ['Documents', formData.document_ids.length > 0 ? `${formData.document_ids.length} selected` : 'None'],
-                  ['Default model', formData.ai_model_id
-                    ? models.find((m) => m.id === formData.ai_model_id)?.name
-                    : 'None'],
-                  ['Language', formData.language || 'Same as the material'],
-                ] as const).map(([label, value]) => (
-                  <div key={label} className="flex justify-between gap-4 px-3 py-2">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="truncate text-right font-medium">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
+            <SummaryList
+              title={t.subjects.summary}
+              rows={[
+                [t.subjects.summaryName, formData.title],
+                [t.subjects.stepDocuments, formData.document_ids.length || t.create.summaryNone],
+                [t.subjects.model, models.find((m) => m.id === formData.ai_model_id)?.name ?? t.create.summaryNone],
+                [t.create.language, languageLabel(formData.language)],
+              ]}
+            />
           </div>
         )}
 
-        <DialogFooter className="gap-2 sm:gap-0">
+        <DialogFooter>
           {step > 1 && (
             <Button variant="outline" onClick={() => setStep(step - 1)} disabled={isSubmitting}>
-              Back
+              {t.back}
             </Button>
           )}
           {step < 3 ? (
             <Button onClick={() => setStep(step + 1)} disabled={step === 1 && !canProceedStep2}>
-              Continue
+              {t.continue}
             </Button>
           ) : (
             <Button onClick={handleSubmit} disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  {editingSubject ? 'Saving...' : 'Creating...'}
+                  {editingSubject ? t.saving : t.subjects.creating}
                 </>
               ) : editingSubject ? (
-                'Save Changes'
+                t.save
               ) : (
-                'Create Subject'
+                t.subjects.create
               )}
             </Button>
           )}

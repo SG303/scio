@@ -1,9 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Flag, Loader2, Check, AlertTriangle, SearchX } from 'lucide-react'
+import { ArrowLeft, Check, SearchX } from 'lucide-react'
+import { Bar } from '@/components/Bar'
+import { SignedOutBar } from '@/components/auth/SignedOutBar'
+import { Key } from '@/components/flashcards/FlashcardStudy'
+import { textButtonClass } from '@/components/List'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
 import {
   Dialog,
   DialogContent,
@@ -12,10 +15,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { testsApi } from '@/services/api'
+import { ApiError, testsApi } from '@/services/api'
 import { toast } from '@/components/Toaster'
 import { QueryState } from '@/components/QueryState'
 import { EmptyState } from '@/components/EmptyState'
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { queryKeys } from '@/lib/constants'
 
@@ -34,7 +38,7 @@ export default function TakeTest() {
   // The start with its retries; the server refuses answers before it is done
   const startRequest = useRef<Promise<void> | null>(null)
 
-  const { data: test, isLoading, error } = useQuery({
+  const { data: test, isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.test(testId),
     queryFn: () => testsApi.get(parseInt(testId!)),
     enabled: !!testId,
@@ -63,7 +67,7 @@ export default function TakeTest() {
     },
     onError: () => {
       // M2: the answer stays selected locally and is re-sent later
-      toast.error('Could not save your answer. It will be sent again automatically.')
+      toast.error(t.tests.answerFailed)
     },
   })
 
@@ -76,7 +80,7 @@ export default function TakeTest() {
       navigate(`/results/${testId}`, { replace: true })
     },
     onError: () => {
-      toast.error('Could not submit the test. Please try again.')
+      toast.error(t.tests.submitFailed)
     },
   })
 
@@ -91,7 +95,7 @@ export default function TakeTest() {
         () => {},
         (error) => {
           console.error('Failed to start test:', error)
-          toast.error('Could not start the test. Please reload the page.')
+          toast.error(t.tests.startFailed)
         },
       )
     }
@@ -143,17 +147,20 @@ export default function TakeTest() {
     return <QueryState loading />
   }
 
-  if (error || !test) {
+  if (error instanceof ApiError && error.status === 404) {
     return (
-      <div className="mx-auto max-w-3xl">
-        <EmptyState
-          icon={SearchX}
-          title="Test not found"
-          action={<Button onClick={() => navigate('/')}>Go Home</Button>}
-        />
-      </div>
+      <EmptyState
+        icon={SearchX}
+        title={t.tests.notFound}
+        action={
+          <Link to="/tests" className={textButtonClass}>
+            {t.tests.toTests}
+          </Link>
+        }
+      />
     )
   }
+  if (error || !test) return <QueryState error={error} onRetry={refetch} />
 
   if (test.status === 'completed') {
     // P2.2: navigation moved into the effect above
@@ -191,184 +198,148 @@ export default function TakeTest() {
         await answerMutation.mutateAsync({ questionId: q.id, answer: localAnswers[q.id] })
       }
     } catch {
-      toast.error('Some answers could not be saved. Please try submitting again.')
+      toast.error(t.tests.someUnsaved)
       return
     }
     submitMutation.mutate()
   }
 
   const isLastQuestion = currentQuestion === questions.length - 1
+  const isAnswered = (q: (typeof questions)[number]) => localAnswers[q.id] !== undefined || q.user_answer !== null
+  const openCount = questions.length - answeredCount
+  const column = 'mx-auto w-full max-w-[46rem] px-5'
 
+  // Focused work: nothing but the test, as when studying
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-xl font-semibold tracking-tight sm:text-2xl">
-            {test.config_title || `Test #${test.id}`}
+    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+      <header>
+        <div className="flex items-center gap-2.5 px-3 py-2 nav:px-5">
+          <Link
+            to="/tests"
+            aria-label={t.tests.leave}
+            title={t.tests.leave}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ArrowLeft className="h-5 w-5" strokeWidth={1.75} />
+          </Link>
+          <h1 className="min-w-0 flex-1 truncate text-base font-medium tracking-normal">
+            {test.config_title || t.tests.fallbackName(test.id)}
           </h1>
-          <p className="text-sm text-muted-foreground">
-            <span className="tabular-nums">{answeredCount} of {questions.length}</span> answered
-          </p>
+          <span className="shrink-0 pr-2 text-[13px] text-muted-foreground">
+            {t.tests.answered(answeredCount, questions.length)}
+          </span>
         </div>
-        <Button
-          variant="outline"
-          className="shrink-0"
-          onClick={handleSubmitClick}
-          disabled={submitMutation.isPending}
-          aria-label="Submit Test"
-        >
-          {submitMutation.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin sm:mr-2" />
-          ) : (
-            <Flag className="h-4 w-4 sm:mr-2" />
-          )}
-          <span className="hidden sm:inline">Submit Test</span>
-        </Button>
-      </div>
+        <Bar percent={progress} label={t.tests.answered(answeredCount, questions.length)} />
+      </header>
+      <SignedOutBar />
 
-      {/* Progress + question navigation */}
-      <div className="space-y-4">
-        <Progress value={progress} className="h-1.5" aria-label="Answered questions" />
-        <nav aria-label="Questions" className="flex flex-wrap gap-1.5">
-          {questions.map((q, i) => {
-            const answered = localAnswers[q.id] !== undefined || q.user_answer !== null
-            return (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn(column, 'pb-8 pt-4 nav:pt-10')}>
+          <nav aria-label={t.tests.questions} className="-ml-2 flex flex-wrap">
+            {questions.map((q, i) => (
               <button
                 key={q.id}
+                type="button"
                 onClick={() => setCurrentQuestion(i)}
                 aria-current={i === currentQuestion ? 'step' : undefined}
-                aria-label={`Question ${i + 1}${answered ? ', answered' : ''}`}
+                aria-label={t.tests.questionNumber(i + 1, isAnswered(q))}
                 className={cn(
-                  'h-9 w-9 rounded-md border text-sm font-medium tabular-nums transition-colors',
-                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  'h-11 min-w-11 border-b-[3px] transition-colors nav:h-10 nav:min-w-10',
+                  'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                   i === currentQuestion
-                    ? 'border-brand bg-brand text-brand-foreground'
-                    : answered
-                    ? 'border-brand/30 bg-brand/10 text-brand hover:bg-brand/15'
-                    : 'bg-card text-muted-foreground hover:bg-accent hover:text-foreground'
+                    ? 'border-brand font-semibold'
+                    : 'border-transparent text-muted-foreground hover:text-foreground',
+                  isAnswered(q) && 'font-semibold text-foreground'
                 )}
               >
                 {i + 1}
               </button>
-            )
-          })}
-        </nav>
-      </div>
+            ))}
+          </nav>
 
-      {/* Question */}
-      {question && (
-        <div className="rounded-xl border bg-card">
-          <div className="space-y-5 p-5 sm:p-6">
-            <div className="space-y-2">
-              <p className="text-xs font-medium tabular-nums text-muted-foreground">
-                Question {currentQuestion + 1} of {questions.length}
-              </p>
-              <p className="text-lg font-medium leading-relaxed">{question.question_text}</p>
-            </div>
-
-            <div className="space-y-2" role="radiogroup" aria-label="Answer choices">
-              {question.choices.map((choice) => {
-                const selected = currentAnswer === choice.index
-                return (
-                  <button
-                    key={choice.index}
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => handleAnswer(choice.index)}
-                    disabled={answerMutation.isPending}
-                    className={cn(
-                      'flex w-full items-center gap-3 rounded-lg border p-3 text-left transition-colors sm:p-4',
-                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                      selected
-                        ? 'border-brand bg-brand/5 ring-1 ring-brand'
-                        : 'hover:bg-accent/60'
-                    )}
-                  >
-                    <span
+          {question && (
+            <>
+              <h2 className="mt-6 text-xl font-semibold leading-snug tracking-[-0.03em] [overflow-wrap:anywhere] nav:text-2xl nav:leading-snug">
+                {question.question_text}
+              </h2>
+              <div className="mt-6 space-y-2" role="radiogroup" aria-label={t.tests.choices}>
+                {question.choices.map((choice) => {
+                  const selected = currentAnswer === choice.index
+                  return (
+                    <button
+                      key={choice.index}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => handleAnswer(choice.index)}
+                      disabled={answerMutation.isPending}
                       className={cn(
-                        'flex h-7 w-7 shrink-0 items-center justify-center rounded-md border text-xs font-semibold transition-colors',
+                        'flex min-h-[3.25rem] w-full items-center gap-4 rounded-lg border px-4 py-3 text-left transition-colors',
+                        'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
                         selected
-                          ? 'border-brand bg-brand text-brand-foreground'
-                          : 'bg-background text-muted-foreground'
+                          ? 'border-input bg-secondary font-medium shadow-[inset_3px_0_0_var(--accent)]'
+                          : 'border-input hover:bg-secondary'
                       )}
                     >
-                      {String.fromCharCode(65 + choice.index)}
-                    </span>
-                    <span className="flex-1 text-sm sm:text-base">{choice.text}</span>
-                    {question.user_answer === choice.index && (
-                      <Check className="h-4 w-4 shrink-0 text-brand" aria-label="Saved" />
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* Navigation */}
-          <div className="flex items-center justify-between gap-3 border-t px-5 py-4 sm:px-6">
-            <Button
-              variant="outline"
-              onClick={() => setCurrentQuestion((prev) => Math.max(0, prev - 1))}
-              disabled={currentQuestion === 0}
-            >
-              <ChevronLeft className="h-4 w-4 mr-1" />
-              Previous
-            </Button>
-            <p className="hidden text-xs text-muted-foreground md:block">
-              Press <kbd className="rounded border bg-muted px-1 font-mono text-[11px]">1</kbd>–<kbd className="rounded border bg-muted px-1 font-mono text-[11px]">4</kbd> to answer,{' '}
-              <kbd className="rounded border bg-muted px-1 font-mono text-[11px]">Enter</kbd> for next
-            </p>
-            {isLastQuestion ? (
-              <Button onClick={handleSubmitClick} disabled={submitMutation.isPending}>
-                <Flag className="h-4 w-4 mr-2" />
-                Submit Test
-              </Button>
-            ) : (
-              <Button
-                onClick={() =>
-                  setCurrentQuestion((prev) => Math.min(questions.length - 1, prev + 1))
-                }
-              >
-                Next
-                <ChevronRight className="h-4 w-4 ml-1" />
-              </Button>
-            )}
-          </div>
+                      <span className="shrink-0 text-muted-foreground">
+                        {String.fromCharCode(65 + choice.index)}
+                      </span>
+                      <span className="flex-1 [overflow-wrap:anywhere]">{choice.text}</span>
+                      {question.user_answer === choice.index && (
+                        <Check className="h-4 w-4 shrink-0 text-brand" role="img" aria-label={t.tests.savedAnswer} />
+                      )}
+                      {choice.index < 4 && <Key>{choice.index + 1}</Key>}
+                    </button>
+                  )
+                })}
+              </div>
+            </>
+          )}
         </div>
-      )}
+      </div>
 
-      {/* Submit Confirmation Dialog */}
+      <footer className={cn(column, 'pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 nav:pb-8')}>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          {!isLastQuestion && (
+            <Button onClick={() => setCurrentQuestion((prev) => prev + 1)}>
+              {t.tests.next}
+            </Button>
+          )}
+          <Button
+            variant={isLastQuestion ? 'default' : 'outline'}
+            onClick={handleSubmitClick}
+            disabled={submitMutation.isPending}
+          >
+            {t.tests.submit}
+          </Button>
+          <button
+            type="button"
+            className={textButtonClass}
+            onClick={() => setCurrentQuestion((prev) => Math.max(0, prev - 1))}
+            disabled={currentQuestion === 0}
+          >
+            {t.tests.previous}
+          </button>
+        </div>
+      </footer>
+
       <Dialog open={showSubmitDialog} onOpenChange={setShowSubmitDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-warning" />
-              Submit Test?
-            </DialogTitle>
+            <DialogTitle>{t.tests.submitTitle}</DialogTitle>
             <DialogDescription>
-              Are you sure you want to submit your test? You have answered {answeredCount} of {questions.length} questions.
-              {answeredCount < questions.length && (
-                <span className="block mt-2 text-warning font-medium">
-                  Warning: You have {questions.length - answeredCount} unanswered question{questions.length - answeredCount > 1 ? 's' : ''}.
-                </span>
-              )}
-              <span className="block mt-2">
-                You cannot change your answers after submission.
-              </span>
+              {openCount > 0 && <span className="mb-2 block text-warning">{t.tests.submitOpen(openCount)}</span>}
+              {t.tests.submitText(answeredCount, questions.length)}
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="gap-2 sm:gap-0">
+          <DialogFooter>
             <Button variant="outline" onClick={() => setShowSubmitDialog(false)}>
-              Continue Test
+              {t.tests.keepGoing}
             </Button>
-            <Button onClick={handleConfirmSubmit}>
-              Submit Test
-            </Button>
+            <Button onClick={handleConfirmSubmit}>{t.tests.submit}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
   )
 }
-

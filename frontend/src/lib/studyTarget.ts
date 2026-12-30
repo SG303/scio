@@ -25,6 +25,17 @@ export function parseStudyTarget(
   return deckIds.length >= 2 ? { kind: 'mixed', deckIds } : null
 }
 
+/** Limit of the server for one mixed session. */
+export const MAX_MIXED_DECKS = 50
+
+/** One deck, or several mixed; null without any. */
+export function studyTargetOf(deckIds: number[]): StudyTarget | null {
+  if (deckIds.length === 0) return null
+  return deckIds.length === 1
+    ? { kind: 'deck', deckId: deckIds[0] }
+    : { kind: 'mixed', deckIds: [...deckIds].sort((a, b) => a - b) }
+}
+
 /** Stable key for query keys and the offline queue cache. */
 export function studyTargetKey(target: StudyTarget): string {
   return target.kind === 'deck' ? String(target.deckId) : `mixed:${target.deckIds.join(',')}`

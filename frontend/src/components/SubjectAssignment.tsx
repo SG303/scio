@@ -13,25 +13,11 @@ import {
 } from '@/components/ui/dialog'
 import { toast } from '@/components/Toaster'
 import { flashcardsApi, testsApi } from '@/services/api'
-import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n'
 import { queryKeys } from '@/lib/constants'
 import type { SubjectListItem } from '@/types'
 
 const NO_SUBJECT = 'none'
-
-/** Small inline label: the subject's title, or a quiet "No subject". */
-export function SubjectBadge({ title }: { title: string | null | undefined }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex max-w-[10rem] items-center truncate rounded-full border px-1.5 py-px align-middle text-[11px] leading-4',
-        title ? 'text-foreground' : 'border-dashed text-muted-foreground'
-      )}
-    >
-      {title ?? 'No subject'}
-    </span>
-  )
-}
 
 export type AssignTarget = {
   /** A test assigns its config (all retakes of it), a deck itself. */
@@ -89,31 +75,30 @@ function AssignSubjectForm({
       // old and new subject both change; prefix-matches every subject detail
       queryClient.invalidateQueries({ queryKey: queryKeys.subjects })
       queryClient.invalidateQueries({ queryKey: ['subject'] })
-      toast.success('Subject updated')
+      toast.success(t.assign.saved)
       onClose()
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Could not update the subject')
+      toast.error(err instanceof Error ? err.message : t.assign.failed)
     },
   })
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Assign subject</DialogTitle>
+        <DialogTitle>{t.assign.title}</DialogTitle>
         <DialogDescription>
-          “{target.title}” will be listed under the chosen subject.
-          {target.kind === 'test-config' && ' This applies to every attempt of this test.'}
+          {t.assign.text(target.title)} {target.kind === 'test-config' && t.assign.allAttempts}
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-2 py-2">
-        <Label htmlFor="assign-subject">Subject</Label>
+        <Label htmlFor="assign-subject">{t.assign.subject}</Label>
         <Select value={value} onValueChange={setValue}>
           <SelectTrigger id="assign-subject">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NO_SUBJECT}>No subject</SelectItem>
+            <SelectItem value={NO_SUBJECT}>{t.assign.none}</SelectItem>
             {subjects.map((subject) => (
               <SelectItem key={subject.id} value={String(subject.id)}>
                 {subject.title}
@@ -124,13 +109,13 @@ function AssignSubjectForm({
       </div>
       <DialogFooter>
         <Button variant="outline" onClick={onClose}>
-          Cancel
+          {t.cancel}
         </Button>
         <Button
           onClick={() => mutation.mutate(value === NO_SUBJECT ? null : parseInt(value))}
           disabled={mutation.isPending}
         >
-          {mutation.isPending ? 'Saving...' : 'Save'}
+          {mutation.isPending ? t.saving : t.save}
         </Button>
       </DialogFooter>
     </>

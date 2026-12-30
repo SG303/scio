@@ -2,7 +2,6 @@ import { useState, useMemo, useRef } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sparkles, Loader2 } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -11,6 +10,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { documentsApi, modelsApi, settingsApi, subjectsApi, testsApi } from '@/services/api'
 import { useGenerationProgress } from '@/hooks/useGenerationProgress'
 import { calculateEstimatedCost, calculateTestGenerationTokens, subscriptionPlan } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { SummaryList } from '@/components/SummaryList'
 import { PageHeader } from '@/components/PageHeader'
 import { QueryState } from '@/components/QueryState'
 import { StepIndicator } from '@/components/StepIndicator'
@@ -19,7 +20,7 @@ import { GenerationStatus } from '@/components/GenerationStatus'
 import { MaterialsStep, withSubjectDefaults } from '@/components/MaterialsStep'
 import { useLectureContents } from '@/hooks/useLectureContents'
 import { OptionCard, ModelOptionLabel } from '@/components/OptionCard'
-import { LanguageSelect } from '@/components/LanguageSelect'
+import { LanguageSelect, languageLabel } from '@/components/LanguageSelect'
 import { toast } from '@/components/Toaster'
 import { QUESTION_COUNT_OPTIONS, CHOICES_COUNT_OPTIONS, DEFAULT_NUM_QUESTIONS, DEFAULT_NUM_CHOICES, queryKeys } from '@/lib/constants'
 import type { SubjectListItem, TestConfig } from '@/types'
@@ -57,7 +58,7 @@ export default function CreateTest() {
   // ?lecture= comes from a lecture's "Create …" action and needs its subject
   const lectureParam = Number(searchParams.get('lecture'))
   const initialLectureIds = initialSubject && lectureParam ? [lectureParam] : []
-  const initialTemplate = templates.find((t) => String(t.id) === searchParams.get('template')) ?? null
+  const initialTemplate = templates.find((other) => String(other.id) === searchParams.get('template')) ?? null
 
   return (
     <CreateTestWizard
@@ -166,7 +167,7 @@ function CreateTestWizard({
   }
 
   const handleTemplateChange = (value: string) => {
-    const template = templates.find((t) => String(t.id) === value)
+    const template = templates.find((other) => String(other.id) === value)
     setTemplateId(template?.id ?? null)
     if (!template) return
     setSaveAsTemplate(false)
@@ -224,9 +225,9 @@ function CreateTestWizard({
         try {
           await testsApi.createTemplate(settings)
           queryClient.invalidateQueries({ queryKey: queryKeys.templates })
-          toast.success('Template saved')
+          toast.success(t.create.templateSaved)
         } catch {
-          toast.error('The test was created, but the template could not be saved.')
+          toast.error(t.create.templateFailed)
         }
       }
 
@@ -234,10 +235,10 @@ function CreateTestWizard({
       navigate(`/test/${test.id}`)
     } catch (err) {
       if (abortController.signal.aborted) {
-        setError('Generation cancelled.')
+        setError(t.create.cancelled)
         return
       }
-      setError(err instanceof Error ? err.message : 'Failed to generate test')
+      setError(err instanceof Error ? err.message : t.create.testFailed)
       setIsGenerating(false)
     } finally {
       generationAbortRef.current = null
@@ -252,9 +253,9 @@ function CreateTestWizard({
     const accepted = await cancelProgress()
     if (accepted) {
       generationAbortRef.current?.abort()
-      setError('Generation cancelled.')
+      setError(t.create.cancelled)
     } else {
-      setError('Generation has already finished and can no longer be cancelled.')
+      setError(t.create.tooLate)
     }
   }
 
@@ -309,16 +310,15 @@ function CreateTestWizard({
   }, [formData.document_ids, formData.ai_model_id, formData.num_questions, formData.custom_prompt, documents, models, lectureContents])
 
   const selectedModelName = models.find((m) => m.id === formData.ai_model_id)?.name
-  const selectedTemplateName = templates.find((t) => t.id === templateId)?.title
+  const selectedTemplateName = templates.find((other) => other.id === templateId)?.title
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="space-y-8">
       <PageHeader
-        title="Create Practice Test"
-        description="Generate a custom practice test from your study materials."
+        title={t.create.testTitle}
       />
 
-      <StepIndicator steps={['Subject & Materials', 'Configure', 'Generate']} current={step} />
+      <StepIndicator steps={[t.create.stepMaterials, t.create.stepSettings, t.create.stepGenerate]} current={step} />
 
       {/* Step 1: Subject, template and documents */}
       {step === 1 && (
@@ -337,12 +337,12 @@ function CreateTestWizard({
           {templates.length > 0 && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-4">
-                <Label htmlFor="template">Start from template (optional)</Label>
+                <Label htmlFor="template">{t.optional(t.create.template)}</Label>
                 <Link
                   to="/settings/templates"
-                  className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  className="text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground"
                 >
-                  Manage templates
+                  {t.create.templateManage}
                 </Link>
               </div>
               <Select
@@ -353,7 +353,7 @@ function CreateTestWizard({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_TEMPLATE}>No template</SelectItem>
+                  <SelectItem value={NO_TEMPLATE}>{t.create.templateNone}</SelectItem>
                   {templates.map((template) => (
                     <SelectItem key={template.id} value={String(template.id)}>
                       {template.title}
@@ -361,8 +361,8 @@ function CreateTestWizard({
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Copies the template's settings into this test. You can still change everything.
+              <p className="text-[13px] text-muted-foreground">
+                {t.create.templateHint}
               </p>
             </div>
           )}
@@ -371,34 +371,25 @@ function CreateTestWizard({
 
       {/* Step 2: Configure Test */}
       {step === 2 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Configure Test</CardTitle>
-            <CardDescription>
-              Set up your test parameters and choose an AI model
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+        <div className="space-y-8">
             <div className="space-y-2">
-              <Label htmlFor="title">Test Title / Topic</Label>
+              <Label htmlFor="title">{t.create.testName}</Label>
               <Input
                 id="title"
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                placeholder={!hasMaterial 
-                  ? "e.g., Python Programming Basics, AWS Cloud Fundamentals" 
-                  : "e.g., AWS Solutions Architect Practice Test"}
+                placeholder={t.create.testNamePlaceholder}
               />
               {!hasMaterial && (
-                <p className="text-xs text-muted-foreground">
-                  Since no documents are selected, the AI will generate questions based on this topic
+                <p className="text-[13px] text-muted-foreground">
+                  {t.create.topicHint}
                 </p>
               )}
             </div>
 
             <div className="grid gap-6 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="questions">Number of Questions</Label>
+                <Label htmlFor="questions">{t.templates.questions}</Label>
                 <Select
                   value={String(formData.num_questions)}
                   onValueChange={(v) => setFormData({ ...formData, num_questions: parseInt(v) })}
@@ -409,7 +400,7 @@ function CreateTestWizard({
                   <SelectContent>
                     {QUESTION_COUNT_OPTIONS.map((n) => (
                       <SelectItem key={n} value={String(n)}>
-                        {n} questions
+                        {t.count.questions(n)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -417,7 +408,7 @@ function CreateTestWizard({
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="choices">Choices per Question</Label>
+                <Label htmlFor="choices">{t.templates.choices}</Label>
                 <Select
                   value={String(formData.num_choices)}
                   onValueChange={(v) => setFormData({ ...formData, num_choices: parseInt(v) })}
@@ -428,7 +419,7 @@ function CreateTestWizard({
                   <SelectContent>
                     {CHOICES_COUNT_OPTIONS.map((n) => (
                       <SelectItem key={n} value={String(n)}>
-                        {n} choices
+                        {t.count.choices(n)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -437,8 +428,8 @@ function CreateTestWizard({
             </div>
 
             <div className="space-y-2">
-              <Label>AI Model</Label>
-              <div className="grid gap-2" role="radiogroup" aria-label="AI Model">
+              <Label>{t.models.label}</Label>
+              <div className="grid gap-2" role="radiogroup" aria-label={t.models.label}>
                 {models.map((model) => (
                   <OptionCard
                     key={model.id}
@@ -456,71 +447,59 @@ function CreateTestWizard({
               id="language"
               value={formData.language}
               onChange={(language) => setFormData({ ...formData, language })}
-              hint="The language of the questions, answers and explanations."
+              hint={t.create.languageHintTest}
             />
 
             <div className="space-y-2">
-              <Label htmlFor="custom_prompt">Custom Instructions (Optional)</Label>
+              <Label htmlFor="custom_prompt">{t.optional(t.templates.prompt)}</Label>
               <Textarea
                 id="custom_prompt"
                 value={formData.custom_prompt}
                 onChange={(e) => setFormData({ ...formData, custom_prompt: e.target.value })}
-                placeholder="e.g., Focus on scenario-based questions, make them progressively harder..."
+                placeholder={t.templates.promptPlaceholder}
                 rows={3}
               />
             </div>
 
-            <div className="flex justify-between border-t pt-4">
-              <Button variant="outline" onClick={() => setStep(1)}>
-                Back
-              </Button>
+            <div className="flex items-center gap-3">
               <Button onClick={() => setStep(3)} disabled={!canProceedStep2}>
-                Continue
+                {t.continue}
+              </Button>
+              <Button variant="outline" onClick={() => setStep(1)}>
+                {t.back}
               </Button>
             </div>
-          </CardContent>
-        </Card>
+        </div>
       )}
 
       {/* Step 3: Generate */}
       {step === 3 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Ready to Generate</CardTitle>
-            <CardDescription>Review your settings and generate the test</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Summary */}
-            <dl className="[&>*+*]:border-t rounded-lg border text-sm">
-              {([
-                ['Title', formData.title],
-                ['Subject', selectedSubject?.title ?? 'No subject'],
-                ...(selectedTemplateName ? [['Template', selectedTemplateName] as const] : []),
-                ['Documents', formData.document_ids.length > 0 ? `${formData.document_ids.length} selected` : hasMaterial ? 'None' : 'None (topic-based)'],
-                ...(formData.lecture_ids.length > 0 ? [['Lectures', `${formData.lecture_ids.length} selected`] as const] : []),
-                ['Questions', formData.num_questions],
-                ['Choices per question', formData.num_choices],
-                ['AI model', selectedModelName],
-                ['Language', formData.language || 'Same as the material'],
-                ['Custom instructions', formData.custom_prompt ? 'Yes' : 'None'],
-              ] as const).map(([label, value]) => (
-                <div key={label} className="flex justify-between gap-4 px-4 py-2.5">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="truncate text-right font-medium">{value}</dd>
-                </div>
-              ))}
-            </dl>
+        <div className="space-y-8">
+            <SummaryList
+              rows={[
+                [t.create.summaryTitle, formData.title],
+                [t.create.subject, selectedSubject?.title ?? t.assign.none],
+                selectedTemplateName !== undefined && [t.create.summaryTemplate, selectedTemplateName],
+                [
+                  t.create.documents,
+                  formData.document_ids.length || (hasMaterial ? t.create.summaryNone : t.create.summaryTopic),
+                ],
+                formData.lecture_ids.length > 0 && [t.create.lectures, formData.lecture_ids.length],
+                [t.tests.questions, formData.num_questions],
+                [t.templates.choices, formData.num_choices],
+                [t.models.label, selectedModelName],
+                [t.create.language, languageLabel(formData.language)],
+                formData.custom_prompt !== '' && [t.templates.prompt, t.create.summaryYes],
+              ]}
+            />
 
             {/* Cost Estimation */}
             {estimates && (
-              <CostEstimate
-                estimates={estimates}
-                overLimitMessage="Warning: Your documents exceed this model's context window. The generation will likely fail. Please select fewer documents or a model with a larger context window."
-              />
+              <CostEstimate estimates={estimates} />
             )}
 
             {templateId === null && (
-              <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+              <label className="flex items-start gap-3">
                 <input
                   type="checkbox"
                   className="mt-0.5 h-4 w-4 accent-brand"
@@ -529,16 +508,14 @@ function CreateTestWizard({
                   disabled={isGenerating}
                 />
                 <span>
-                  <span className="font-medium">Save these settings as a template</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Reuse them for future tests. Templates are managed in Settings.
-                  </span>
+                  <span className="font-medium">{t.create.saveTemplate}</span>
+                  <span className="block text-[13px] text-muted-foreground">{t.create.saveTemplateText}</span>
                 </span>
               </label>
             )}
 
             {error && (
-              <div className="rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+              <div className="text-destructive" role="alert">
                 {error}
               </div>
             )}
@@ -548,26 +525,25 @@ function CreateTestWizard({
               <GenerationStatus progress={progress} onCancel={handleCancelGeneration} />
             )}
 
-            <div className="flex justify-between border-t pt-4">
-              <Button variant="outline" onClick={() => setStep(2)} disabled={isGenerating}>
-                Back
-              </Button>
+            <div className="flex items-center gap-3">
               <Button onClick={handleGenerate} disabled={isGenerating}>
                 {isGenerating ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Generating...
+                    {t.create.generating}
                   </>
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4 mr-2" />
-                    Generate Test
+                    {t.create.generateTest}
                   </>
                 )}
               </Button>
+              <Button variant="outline" onClick={() => setStep(2)} disabled={isGenerating}>
+                {t.back}
+              </Button>
             </div>
-          </CardContent>
-        </Card>
+        </div>
       )}
     </div>
   )

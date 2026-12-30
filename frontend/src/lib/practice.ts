@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n'
 import type { FlashcardStudy, PracticeFilter } from '@/types'
 
 /**
@@ -8,14 +9,12 @@ import type { FlashcardStudy, PracticeFilter } from '@/types'
 
 export const PRACTICE_FILTERS: readonly PracticeFilter[] = ['all', 'weak', 'due_soon']
 
-export const PRACTICE_FILTER_LABELS: Record<PracticeFilter, string> = {
-  all: 'All cards',
-  weak: 'Weak cards',
-  due_soon: 'Due soon',
-}
+export const practiceFilterLabel = (filter: PracticeFilter): string =>
+  ({ all: t.practice.all, weak: t.practice.weak, due_soon: t.practice.dueSoon })[filter]
 
 /** Shown under the rating buttons instead of intervals */
-export const PRACTICE_RATING_HINTS = { 1: 'Repeat later', 2: 'Done', 3: 'Done', 4: 'Done' } as const
+export const practiceRatingHint = (rating: number): string =>
+  rating === 1 ? t.practice.repeat : t.practice.finished
 
 /** Again: the card comes back after this many other cards (or last). */
 export const REPEAT_GAP = 3

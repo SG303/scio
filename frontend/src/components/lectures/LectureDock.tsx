@@ -1,7 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, CloudOff, GitCompare, Loader2, Maximize2, Minimize2, NotebookPen, Sparkles, X } from 'lucide-react'
+import { ArrowLeft, GitCompare, Maximize2, Minimize2, MoreHorizontal, NotebookPen, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { t } from '@/lib/i18n'
 import { QueryState } from '@/components/QueryState'
 import { GenerationStatus } from '@/components/GenerationStatus'
 import { FinishLectureDialog } from './FinishLectureDialog'
@@ -50,21 +57,12 @@ function LectureSession({ lecture, minimized }: { lecture: OpenLecture; minimize
   if (data) return <EditorSession lecture={lecture} server={data} minimized={minimized} />
 
   return (
-    <div role="dialog" aria-label="Lecture notes" className="fixed inset-0 z-50 flex flex-col bg-background">
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
-        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{lecture.subjectTitle}</p>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 text-muted-foreground hover:text-foreground"
-          onClick={() => void closeLecture()}
-          aria-label="Close editor"
-          title="Close"
-        >
-          <X className="h-[18px] w-[18px]" />
-        </Button>
+    <div role="dialog" aria-label={t.notes.editor} className="fixed inset-0 z-50 flex flex-col bg-background">
+      <header className="mx-auto flex h-14 w-full max-w-[50rem] shrink-0 items-center gap-1 px-2 nav:px-5">
+        <CloseButton onClick={() => void closeLecture()} />
+        <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{lecture.subjectTitle}</p>
       </header>
-      <div className="mx-auto w-full max-w-3xl p-6">
+      <div className="mx-auto w-full max-w-[50rem] px-5 nav:px-8">
         {error ? <QueryState error={error} onRetry={() => refetch()} /> : <QueryState loading />}
       </div>
     </div>
@@ -261,7 +259,7 @@ function EditorSession({
     },
     onError: (err) => {
       setMode('edit')
-      toast.error(err instanceof Error ? err.message : 'Formatting failed. Your notes are unchanged.')
+      toast.error(err instanceof Error ? err.message : t.notes.finishFailed)
     },
   })
 
@@ -272,7 +270,7 @@ function EditorSession({
       setMode('edit')
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to restore the original')
+      toast.error(err instanceof Error ? err.message : t.notes.restoreFailed)
     },
   })
 
@@ -285,7 +283,7 @@ function EditorSession({
     if (!(await save())) {
       setMode('edit')
       if (gate.getState().expired) gate.ask()
-      else toast.error('Your latest changes are not saved to the server yet. Reconnect, then try again.')
+      else toast.error(t.notes.notSavedYet)
       return
     }
     formatMutation.mutate(modelId)
@@ -300,7 +298,7 @@ function EditorSession({
     queryFn: () => modelsApi.list(true),
   })
   const defaultModelName = models.find((m) => m.id === defaultModelId)?.name
-  const finishTitle = defaultModelName ? `Format with ${defaultModelName}` : 'Fix spelling and structure'
+  const finishTitle = defaultModelName ? t.notes.finishWith(defaultModelName) : undefined
   const onFinishClick = () => {
     if (defaultModelId === null) setFinishOpen(true)
     else void startFormatting()
@@ -316,7 +314,7 @@ function EditorSession({
     try {
       return await lecturesApi.uploadImage(lecture.id, file)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Image upload failed')
+      toast.error(err instanceof Error ? err.message : t.notes.imageFailed)
       throw err
     }
   }
@@ -335,70 +333,46 @@ function EditorSession({
     <>
       <div
         role="dialog"
-        aria-label={`Lecture notes: ${displayTitle}`}
+        aria-label={t.notes.editorOf(displayTitle)}
         onKeyDown={onKeyDown}
         className={cn('fixed inset-0 z-50 flex flex-col bg-background', minimized && 'hidden')}
       >
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs text-muted-foreground">{lecture.subjectTitle}</p>
-            <input
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value)
-                update({ title: e.target.value })
-              }}
-              onBlur={() => {
-                if (!title.trim()) {
-                  setTitle(saved.current.title)
-                  update({ title: saved.current.title })
-                }
-              }}
-              disabled={mode === 'formatting'}
-              aria-label="Lecture title"
-              placeholder="Lecture title"
-              className="block w-full truncate rounded-sm bg-transparent text-[15px] font-semibold tracking-tight outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </div>
-          <SaveIndicator status={status} />
-          {mode === 'edit' && original !== null && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9 text-muted-foreground hover:text-foreground"
-              onClick={openCompare}
-              aria-label="Compare with the text before formatting"
-              title="Compare with the text before formatting"
-            >
-              <GitCompare className="h-[18px] w-[18px]" />
-            </Button>
-          )}
-          {mode === 'edit' && (
-            <Button variant="outline" size="sm" className="h-9" onClick={onFinishClick} title={finishTitle}>
-              <Sparkles className="h-4 w-4 sm:mr-1.5" />
-              <span className="sr-only sm:not-sr-only">Finish lecture</span>
-            </Button>
-          )}
+        <header className="mx-auto flex h-14 w-full max-w-[50rem] shrink-0 items-center gap-1 px-2 nav:px-5">
+          <CloseButton onClick={() => void closeLecture()} />
+          <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">
+            {lecture.subjectTitle && `${lecture.subjectTitle}, `}
+            <SaveStatusText status={status} />
+          </p>
           <Button
             variant="ghost"
             size="icon"
-            className="h-9 w-9 text-muted-foreground hover:text-foreground"
+            className="shrink-0 text-muted-foreground hover:text-foreground"
             onClick={() => setMinimized(true)}
-            aria-label="Minimize editor"
-            title="Minimize. Keep browsing Scio while the notes stay open"
+            aria-label={t.notes.minimize}
+            title={t.notes.minimize}
           >
-            <Minimize2 className="h-[18px] w-[18px]" />
+            <Minimize2 className="h-5 w-5" strokeWidth={1.75} />
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 text-muted-foreground hover:text-foreground"
-            onClick={() => void closeLecture()}
-            aria-label="Close editor"
-            title="Close"
-          >
-            <X className="h-[18px] w-[18px]" />
-          </Button>
+          {mode === 'edit' && original !== null && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
+                  aria-label={t.notes.more}
+                >
+                  <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="z-[60]">
+                <DropdownMenuItem onClick={openCompare}>
+                  <GitCompare className="mr-2 h-4 w-4" />
+                  {t.notes.compare}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </header>
         <SignedOutBar />
 
@@ -412,11 +386,27 @@ function EditorSession({
               restoring={restoreMutation.isPending}
             />
           ) : mode === 'formatting' ? (
-            <div className="mx-auto max-w-3xl p-6">
+            <div className="mx-auto max-w-[50rem] px-5 py-6 nav:px-8">
               <GenerationStatus progress={null} />
             </div>
           ) : (
-            <div className="mx-auto max-w-3xl">
+            <div className="mx-auto max-w-[50rem]">
+              <input
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value)
+                  update({ title: e.target.value })
+                }}
+                onBlur={() => {
+                  if (!title.trim()) {
+                    setTitle(saved.current.title)
+                    update({ title: saved.current.title })
+                  }
+                }}
+                aria-label={t.notes.name}
+                placeholder={t.notes.name}
+                className="mx-5 mt-3 block w-[calc(100%-2.5rem)] truncate rounded-sm bg-transparent text-[1.75rem] font-semibold leading-tight tracking-[-0.045em] outline-hidden focus-visible:ring-2 focus-visible:ring-ring nav:mx-8 nav:mt-6 nav:w-[calc(100%-4rem)]"
+              />
               {foreign.length > 0 && <ForeignImages addresses={foreign} />}
               <Suspense fallback={<QueryState loading />}>
                 <MarkdownEditor
@@ -430,6 +420,14 @@ function EditorSession({
             </div>
           )}
         </div>
+        {mode === 'edit' && (
+          <footer className="mx-auto w-full max-w-[50rem] shrink-0 px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 nav:px-8">
+            <Button variant="outline" onClick={onFinishClick} title={finishTitle}>
+              <Sparkles className="mr-2 h-4 w-4" />
+              {t.notes.finish}
+            </Button>
+          </footer>
+        )}
       </div>
 
       <FinishLectureDialog
@@ -445,31 +443,33 @@ function EditorSession({
             type="button"
             onClick={() => setMinimized(false)}
             className="flex min-w-0 items-center gap-2.5 rounded-md py-1.5 pl-2.5 pr-2 text-left transition-colors hover:bg-accent focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={`Open notes: ${displayTitle}`}
+            aria-label={t.notes.open(displayTitle)}
           >
             <NotebookPen className="h-4 w-4 shrink-0 text-muted-foreground" />
             <span className="min-w-0">
-              <span className="block max-w-[14rem] truncate text-sm font-medium">{displayTitle}</span>
-              <SaveIndicator status={status} compact />
+              <span className="block max-w-[14rem] truncate font-medium">{displayTitle}</span>
+              <span className="block text-[13px] text-muted-foreground">
+                <SaveStatusText status={status} />
+              </span>
             </span>
           </button>
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground"
             onClick={() => setMinimized(false)}
-            aria-label="Expand editor"
-            title="Expand"
+            aria-label={t.notes.expand}
+            title={t.notes.expand}
           >
             <Maximize2 className="h-4 w-4" />
           </Button>
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+            className="text-muted-foreground hover:text-foreground"
             onClick={() => void closeLecture()}
-            aria-label="Close editor"
-            title="Close"
+            aria-label={t.notes.close}
+            title={t.notes.close}
           >
             <X className="h-4 w-4" />
           </Button>
@@ -481,14 +481,12 @@ function EditorSession({
 
 function ForeignImages({ addresses }: { addresses: string[] }) {
   return (
-    <div className="mx-4 mt-4 rounded-lg border px-4 py-3 text-sm sm:mx-12">
-      <p className="text-muted-foreground">
-        Pictures on other websites are not loaded. Copy them into the note to see them here:
-      </p>
+    <div className="mx-5 mt-5 text-[13px] text-muted-foreground nav:mx-8">
+      <p>{t.notes.foreign}</p>
       <ul className="mt-1">
         {addresses.map((address) => (
           <li key={address} className="truncate">
-            <a href={address} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-4">
+            <a href={address} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
               {address}
             </a>
           </li>
@@ -498,34 +496,29 @@ function ForeignImages({ addresses }: { addresses: string[] }) {
   )
 }
 
-const statusText: Record<SaveStatus, string> = {
-  saved: 'Saved',
-  saving: 'Saving…',
-  unsaved: 'Editing',
-  offline: 'Offline. Kept on this device',
-  'signed-out': 'Not signed in. Kept on this device',
+const statusText = (status: SaveStatus): string =>
+  status === 'signed-out' ? t.notes.signedOut : t.notes[status]
+
+function SaveStatusText({ status }: { status: SaveStatus }) {
+  const waits = status === 'offline' || status === 'signed-out'
+  return (
+    <span role="status" className={cn(waits && 'text-warning')}>
+      {statusText(status)}
+    </span>
+  )
 }
 
-function SaveIndicator({ status, compact = false }: { status: SaveStatus; compact?: boolean }) {
-  const waits = status === 'offline' || status === 'signed-out'
-  const icon =
-    waits ? <CloudOff className="h-3.5 w-3.5" />
-    : status === 'saved' ? <Check className="h-3.5 w-3.5" />
-    : status === 'saving' ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
-    : <span className="mx-1 h-1.5 w-1.5 rounded-full bg-current" />
+function CloseButton({ onClick }: { onClick: () => void }) {
   return (
-    <span
-      role="status"
-      className={cn(
-        'flex shrink-0 items-center gap-1.5 text-xs',
-        waits ? 'text-warning' : 'text-muted-foreground',
-        !compact && 'px-1'
-      )}
+    <Button
+      variant="ghost"
+      size="icon"
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      onClick={onClick}
+      aria-label={t.notes.close}
+      title={t.notes.close}
     >
-      {!compact && icon}
-      <span className={cn(!compact && !waits && 'hidden sm:inline')}>
-        {statusText[status]}
-      </span>
-    </span>
+      <ArrowLeft className="h-5 w-5" strokeWidth={1.75} />
+    </Button>
   )
 }

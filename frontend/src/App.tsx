@@ -3,19 +3,22 @@ import { BrowserRouter as Router, Routes, Route, Link, Navigate } from 'react-ro
 import { useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { EmptyState } from '@/components/EmptyState'
+import { textButtonClass } from '@/components/List'
 import { LectureDock } from '@/components/lectures/LectureDock'
 import { flushOfflineReviews, removeOldListCopies } from '@/lib/offlineQueue'
 import { queryKeys } from '@/lib/constants'
+import { t } from '@/lib/i18n'
 import { useEntrance, useGate } from '@/lib/session'
 import { SessionSheet } from '@/components/auth/SessionSheet'
 import Entrance from '@/pages/Entrance'
-import AccountSettings from '@/pages/AccountSettings'
 import Dashboard from '@/pages/Dashboard'
 import Documents from '@/pages/Documents'
 import CreateTest from '@/pages/CreateTest'
 import TakeTest from '@/pages/TakeTest'
 import Results from '@/pages/Results'
 import ModelsSettings from '@/pages/ModelsSettings'
+import Settings from '@/pages/Settings'
 import ProvidersSettings from '@/pages/ProvidersSettings'
 import TestTemplates from '@/pages/TestTemplates'
 import TestHistory from '@/pages/TestHistory'
@@ -85,10 +88,11 @@ function App() {
             <Route path="/create" element={<CreateTest />} />
             <Route path="/test/:testId" element={<TakeTest />} />
             <Route path="/results/:testId" element={<Results />} />
-            <Route path="/settings" element={<ModelsSettings />} />
+            {/* The rows of the settings that open in place have an address, too */}
+            <Route path="/settings/:open?" element={<Settings />} />
+            <Route path="/settings/models" element={<ModelsSettings />} />
             <Route path="/settings/providers" element={<ProvidersSettings />} />
             <Route path="/settings/templates" element={<TestTemplates />} />
-            <Route path="/settings/account" element={<AccountSettings />} />
             {/* Subject Routes */}
             <Route path="/subjects" element={<SubjectsPage />} />
             <Route path="/subjects/:subjectId" element={<SubjectDetail />} />
@@ -105,13 +109,15 @@ function App() {
             <Route
               path="*"
               element={
-                <div className="text-center py-16 space-y-3">
-                  <h2 className="text-2xl font-bold">Page not found</h2>
-                  <p className="text-muted-foreground">The page you are looking for does not exist.</p>
-                  <Link to="/" className="text-brand underline underline-offset-4">
-                    Back to Dashboard
-                  </Link>
-                </div>
+                <EmptyState
+                  title={t.page.notFound}
+                  description={t.page.notFoundText}
+                  action={
+                    <Link to="/" className={textButtonClass}>
+                      {t.page.toStart}
+                    </Link>
+                  }
+                />
               }
             />
           </Routes>

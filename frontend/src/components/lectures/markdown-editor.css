@@ -31,17 +31,22 @@
   --crepe-shadow-2: var(--shadow);
 }
 
-/* Room on the left for Crepe's block handle, less on small screens */
+/* In line with the title above */
 .scio-editor .milkdown .ProseMirror {
-  padding: 24px 16px 40vh 40px;
+  padding: 20px 20px 30vh;
   line-height: var(--leading-read);
   letter-spacing: var(--tracking-read);
 }
 
-@media (min-width: 768px) {
+@media (min-width: 900px) {
   .scio-editor .milkdown .ProseMirror {
-    padding: 32px 48px 40vh 64px;
+    padding: 24px 32px 30vh;
   }
+}
+
+/* Numbers and bullets of lists: readable, not only visible */
+.scio-editor .milkdown .milkdown-icon.label {
+  color: var(--soft);
 }
 
 /* A note-taking scale: clear hierarchy without poster-sized headings */

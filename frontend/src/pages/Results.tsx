@@ -1,7 +1,7 @@
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, XCircle, ArrowLeft, RotateCcw, Loader2, Search, AlertTriangle, Check, Layers, SearchX } from 'lucide-react'
+import { Loader2, SearchX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,9 +23,11 @@ import {
 import { toast } from '@/components/Toaster'
 import { QueryState } from '@/components/QueryState'
 import { PageHeader, SectionHeader } from '@/components/PageHeader'
+import { textButtonClass } from '@/components/List'
 import { EmptyState } from '@/components/EmptyState'
 import { testsApi, flashcardsApi } from '@/services/api'
-import { cn, formatDate, formatScore, getScoreColor } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { cn, formatDay, getScoreColor } from '@/lib/utils'
 import { queryKeys } from '@/lib/constants'
 
 interface VerificationResult {
@@ -69,7 +71,7 @@ export default function Results() {
       navigate(`/flashcards/${data.deck_id}`)
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to create flashcards')
+      toast.error(err instanceof Error ? err.message : t.results.createFailed)
     },
   })
 
@@ -86,7 +88,7 @@ export default function Results() {
       const result = await testsApi.verifyQuestion(parseInt(testId!), questionId)
       setVerificationResults(prev => ({ ...prev, [questionId]: result }))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Verification failed')
+      toast.error(error instanceof Error ? error.message : t.results.verifyFailed)
     } finally {
       setVerifying(prev => ({ ...prev, [questionId]: false }))
     }
@@ -105,258 +107,143 @@ export default function Results() {
 
   if (!test || test.status !== 'completed') {
     return (
-      <div className="mx-auto max-w-3xl">
-        <EmptyState
-          icon={SearchX}
-          title="Results not available"
-          action={<Button onClick={() => navigate('/')}>Go Home</Button>}
-        />
-      </div>
+      <EmptyState
+        icon={SearchX}
+        title={t.results.notFound}
+        action={
+          <Link to="/tests" className={textButtonClass}>
+            {t.tests.toTests}
+          </Link>
+        }
+      />
     )
   }
 
   const score = test.score || 0
   const correctCount = test.correct_answers || 0
   const totalQuestions = test.total_questions
-
   const incorrectCount = totalQuestions - correctCount
+  const name = test.config_title || t.tests.fallbackName(test.id)
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
-      <PageHeader
-        title={test.config_title || 'Practice Test'}
-        description={
-          test.completed_at ? `Completed ${formatDate(test.completed_at)}` : 'Test completed'
-        }
-        actions={
-          <>
-            {incorrectCount > 0 && (
-              <Button variant="outline" onClick={() => setShowFlashcardDialog(true)}>
-                <Layers className="h-4 w-4 mr-2" />
-                Create Flashcards from Mistakes
-              </Button>
-            )}
-            <Button asChild>
-              <Link to="/create">
-                <RotateCcw className="h-4 w-4 mr-2" />
-                Create New Test
-              </Link>
-            </Button>
-          </>
-        }
-      />
+    <div>
+      <PageHeader back={{ to: '/tests', label: t.nav.tests }} title={name} />
 
-      {/* Score summary */}
-      <div className="rounded-xl border bg-card p-5 sm:p-6">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-8">
-          <div>
-            <div className={cn('text-5xl font-semibold tabular-nums tracking-tight', getScoreColor(score))}>
-              {score}%
-            </div>
-            <p className="mt-1 text-sm text-muted-foreground">{formatScore(score)}</p>
-          </div>
-          <div className="flex-1 space-y-3">
-            <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <span className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-success" />
-                <span className="tabular-nums font-medium">{correctCount}</span>
-                <span className="text-muted-foreground">correct</span>
-              </span>
-              <span className="flex items-center gap-2">
-                <XCircle className="h-4 w-4 text-destructive" />
-                <span className="tabular-nums font-medium">{incorrectCount}</span>
-                <span className="text-muted-foreground">incorrect</span>
-              </span>
-              <span className="text-muted-foreground">
-                <span className="tabular-nums">{totalQuestions}</span> questions
-              </span>
-            </div>
-            <div
-              className="flex h-1.5 overflow-hidden rounded-full bg-secondary"
-              role="img"
-              aria-label={`${correctCount} of ${totalQuestions} correct`}
-            >
-              <div className="bg-success" style={{ width: `${totalQuestions > 0 ? (correctCount / totalQuestions) * 100 : 0}%` }} />
-              <div className="bg-destructive/70" style={{ width: `${totalQuestions > 0 ? (incorrectCount / totalQuestions) * 100 : 0}%` }} />
-            </div>
-          </div>
-        </div>
+      <p className="mt-7 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <span className={cn('text-[5rem] font-semibold leading-[0.9] tracking-[-0.07em]', getScoreColor(score))}>
+          {score}
+          <span className="ml-1 text-[3rem]">%</span>
+        </span>
+        <span className="text-xl text-muted-foreground">{scoreWord(score)}</span>
+      </p>
+      <p className="mt-4 text-muted-foreground">
+        {t.results.correctOf(correctCount, totalQuestions)}
+        {test.completed_at && `, ${formatDay(test.completed_at)}`}
+      </p>
+      <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2">
+        {incorrectCount > 0 && (
+          <Button onClick={() => setShowFlashcardDialog(true)}>{t.results.makeCards(incorrectCount)}</Button>
+        )}
+        <Link to="/create" className={textButtonClass}>
+          {t.tests.add}
+        </Link>
       </div>
 
-      {/* Questions Review */}
-      <section className="space-y-3">
-        <SectionHeader title="Question review" meta={`${correctCount}/${totalQuestions}`} />
-        <div className="space-y-4">
+      <section className="mt-10">
+        <SectionHeader title={t.results.review} />
+        <div className="mt-2 space-y-10">
           {test.questions.map((question, index) => {
             const verification = verificationResults[question.id]
+            const tone = question.is_correct ? 'text-success' : 'text-destructive'
             return (
-              <article key={question.id} className="rounded-xl border bg-card p-5 sm:p-6">
-                <div className="flex items-start gap-3">
-                  {question.is_correct ? (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" aria-label="Correct" />
-                  ) : (
-                    <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-label="Incorrect" />
-                  )}
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      Question {index + 1} ·{' '}
-                      <span className={question.is_correct ? 'text-success' : 'text-destructive'}>
-                        {question.is_correct ? 'Correct' : 'Incorrect'}
-                      </span>
-                    </p>
-                    <p className="font-medium leading-relaxed">{question.question_text}</p>
-                  </div>
-                </div>
-
-                <div className="mt-4 space-y-2 sm:ml-8">
+              <article key={question.id}>
+                <p className={cn('text-[13px] font-medium', tone)}>
+                  {index + 1}. {question.is_correct ? t.results.correct : t.results.incorrect}
+                  {question.user_answer === null && `, ${t.results.notAnswered}`}
+                </p>
+                <h3 className="mt-1 text-lg font-semibold leading-snug tracking-[-0.03em] [overflow-wrap:anywhere]">
+                  {question.question_text}
+                </h3>
+                <ul className="mt-3 space-y-0.5">
                   {question.choices.map((choice) => {
                     const isCorrect = choice.index === question.correct_answer
                     const isUserAnswer = choice.index === question.user_answer
-
                     return (
-                      <div
+                      <li
                         key={choice.index}
                         className={cn(
-                          'flex items-center gap-3 rounded-lg border px-3 py-2.5 text-sm',
-                          isCorrect && 'border-success/40 bg-success/5',
-                          isUserAnswer && !isCorrect && 'border-destructive/40 bg-destructive/5',
-                          !isCorrect && !isUserAnswer && 'border-transparent text-muted-foreground'
+                          'flex gap-3 py-1',
+                          isCorrect && 'font-medium text-success',
+                          isUserAnswer && !isCorrect && 'font-medium text-destructive',
+                          !isCorrect && !isUserAnswer && 'text-muted-foreground'
                         )}
                       >
-                        <span
-                          className={cn(
-                            'flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold',
-                            isCorrect ? 'bg-success text-success-foreground' :
-                            isUserAnswer ? 'bg-destructive text-destructive-foreground' :
-                            'border bg-background'
+                        <span className="shrink-0">{String.fromCharCode(65 + choice.index)}</span>
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          {choice.text}
+                          {(isCorrect || isUserAnswer) && (
+                            <span className="block text-[13px] font-normal">
+                              {isUserAnswer ? t.results.yourAnswer : t.results.correctAnswer}
+                            </span>
                           )}
-                        >
-                          {String.fromCharCode(65 + choice.index)}
                         </span>
-                        <span className="flex-1">{choice.text}</span>
-                        {(isCorrect || isUserAnswer) && (
-                          <span
-                            className={cn(
-                              'shrink-0 text-xs font-medium',
-                              isCorrect ? 'text-success' : 'text-destructive'
-                            )}
-                          >
-                            {isUserAnswer && isCorrect
-                              ? 'Your answer'
-                              : isCorrect
-                              ? 'Correct answer'
-                              : 'Your answer'}
-                          </span>
-                        )}
-                      </div>
+                      </li>
                     )
                   })}
-                  {question.user_answer === null && (
-                    <p className="text-sm italic text-muted-foreground">
-                      You did not answer this question
-                    </p>
-                  )}
-                </div>
-
-                <div className="mt-4 space-y-3 sm:ml-8">
-                  <div className="rounded-lg bg-muted/60 p-3 text-sm">
-                    <p className="mb-1 text-xs font-medium text-muted-foreground">Explanation</p>
-                    {question.explanation ? (
-                      <p className="leading-relaxed">{question.explanation}</p>
-                    ) : (
-                      <p className="leading-relaxed">
-                        The correct answer is <strong>{String.fromCharCode(65 + (question.correct_answer || 0))}</strong>: {question.choices.find(c => c.index === question.correct_answer)?.text}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* AI Verification */}
-                  {!verification ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="-ml-2 text-muted-foreground hover:text-foreground"
-                      onClick={() => handleVerify(question.id)}
-                      disabled={verifying[question.id]}
-                    >
-                      {verifying[question.id] ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 mr-2 animate-spin" />
-                          Verifying...
-                        </>
-                      ) : (
-                        <>
-                          <Search className="h-3.5 w-3.5 mr-2" />
-                          Verify with AI
-                        </>
-                      )}
-                    </Button>
-                  ) : (
-                    <div
+                </ul>
+                {question.explanation && (
+                  <p className="mt-3 max-w-[65ch] text-[15px] leading-[1.6] tracking-[-0.03em]">
+                    {question.explanation}
+                  </p>
+                )}
+                {verification ? (
+                  <div className="mt-3 max-w-[65ch]">
+                    <p
                       className={cn(
-                        'flex items-start gap-2 rounded-lg border p-3 text-sm',
-                        verification.status === 'likely_ok'
-                          ? 'border-success/30 bg-success/5'
-                          : 'border-warning/30 bg-warning/5'
+                        'font-medium',
+                        verification.status === 'likely_ok' ? 'text-success' : 'text-warning'
                       )}
                     >
-                      {verification.status === 'likely_ok' ? (
-                        <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                      ) : (
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
-                      )}
-                      <div>
-                        <span
-                          className={cn(
-                            'font-medium',
-                            verification.status === 'likely_ok' ? 'text-success' : 'text-warning'
-                          )}
-                        >
-                          {verification.status === 'likely_ok'
-                            ? 'AI Verification: Likely OK'
-                            : 'AI Verification: Potential Issue'}
-                        </span>
-                        <p className="mt-1 text-muted-foreground">{verification.analysis}</p>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                      {verification.status === 'likely_ok' ? t.results.verifiedOk : t.results.verifiedIssue}
+                    </p>
+                    <p className="mt-1 text-[15px] leading-[1.6] tracking-[-0.03em] text-muted-foreground">
+                      {verification.analysis}
+                    </p>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className={textButtonClass}
+                    onClick={() => handleVerify(question.id)}
+                    disabled={verifying[question.id]}
+                  >
+                    {verifying[question.id] ? t.results.verifying : t.results.verify}
+                  </button>
+                )}
               </article>
             )
           })}
         </div>
       </section>
 
-      {/* Bottom Navigation */}
-      <div className="flex justify-center pb-4">
-        <Button variant="ghost" onClick={() => navigate('/')}>
-          <ArrowLeft className="h-4 w-4 mr-2" />
-          Back to Dashboard
-        </Button>
-      </div>
-
-      {/* Create Flashcards Dialog */}
       <Dialog open={showFlashcardDialog} onOpenChange={setShowFlashcardDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Create Flashcards from Mistakes</DialogTitle>
-            <DialogDescription>
-              Create flashcards from the {totalQuestions - correctCount} questions you got wrong.
-              These cards will help you learn the concepts you missed.
-            </DialogDescription>
+            <DialogTitle>{t.results.makeCards(incorrectCount)}</DialogTitle>
+            <DialogDescription>{t.results.dialogText}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Add to deck</Label>
+              <Label htmlFor="deck">{t.results.addTo}</Label>
               <Select value={selectedDeckId} onValueChange={setSelectedDeckId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select a deck" />
+                <SelectTrigger id="deck">
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="new">Create new deck</SelectItem>
+                  <SelectItem value="new">{t.results.newDeck}</SelectItem>
                   {existingDecks.map((deck) => (
                     <SelectItem key={deck.id} value={String(deck.id)}>
-                      {deck.title} ({deck.total_cards} cards)
+                      {t.create.deckOption(deck.title, deck.total_cards)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -364,38 +251,26 @@ export default function Results() {
             </div>
             {selectedDeckId === 'new' && (
               <div className="space-y-2">
-                <Label htmlFor="deck-title">New deck title</Label>
+                <Label htmlFor="deck-title">{t.results.newDeckName}</Label>
                 <Input
                   id="deck-title"
                   value={newDeckTitle}
                   onChange={(e) => setNewDeckTitle(e.target.value)}
-                  placeholder={`Mistakes from ${test.config_title || 'Practice Test'}`}
+                  placeholder={t.results.newDeckPlaceholder(name)}
                 />
               </div>
             )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowFlashcardDialog(false)}>
-              Cancel
+              {t.cancel}
             </Button>
             <Button
               onClick={handleCreateFlashcards}
-              disabled={
-                createFlashcardsMutation.isPending ||
-                (selectedDeckId === 'new' && !newDeckTitle.trim())
-              }
+              disabled={createFlashcardsMutation.isPending || (selectedDeckId === 'new' && !newDeckTitle.trim())}
             >
-              {createFlashcardsMutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Creating...
-                </>
-              ) : (
-                <>
-                  <Layers className="h-4 w-4 mr-2" />
-                  Create {totalQuestions - correctCount} Flashcards
-                </>
-              )}
+              {createFlashcardsMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t.results.createCards(incorrectCount)}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -404,3 +279,10 @@ export default function Results() {
   )
 }
 
+function scoreWord(score: number): string {
+  if (score >= 90) return t.results.excellent
+  if (score >= 80) return t.results.great
+  if (score >= 70) return t.results.good
+  if (score >= 60) return t.results.ok
+  return t.results.more
+}

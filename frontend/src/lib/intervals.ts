@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n'
 import { parseApiDate } from '@/lib/utils'
 import type { IntervalPreview } from '@/types'
 
@@ -14,14 +15,14 @@ export function formatIntervalShort(preview: IntervalPreview | null | undefined)
 }
 
 function formatMinutesShort(minutes: number): string {
-  if (minutes < 60) return `${Math.max(1, Math.round(minutes))}m`
-  return `${Math.round(minutes / 60)}h`
+  if (minutes < 60) return t.interval.shortMinutes(Math.max(1, Math.round(minutes)))
+  return t.interval.shortHours(Math.round(minutes / 60))
 }
 
 function formatDaysShort(days: number): string {
-  if (days < 30) return `${days}d`
-  if (days < 365) return `${trimDecimal(days / 30)}mo`
-  return `${trimDecimal(days / 365)}y`
+  if (days < 30) return t.interval.shortDays(days)
+  if (days < 365) return t.interval.shortMonths(trimDecimal(days / 30))
+  return t.interval.shortYears(trimDecimal(days / 365))
 }
 
 function trimDecimal(value: number): string {
@@ -35,14 +36,10 @@ export function formatNextReview(
   intervalDays: number,
   nowMs: number,
 ): string {
-  if (state === 'review') return plural(intervalDays, 'day')
-  if (!nextReviewAt) return 'under a minute'
+  if (state === 'review') return t.interval.days(intervalDays)
+  if (!nextReviewAt) return t.interval.now
   const minutes = Math.round((parseApiDate(nextReviewAt).getTime() - nowMs) / 60000)
-  if (!Number.isFinite(minutes) || minutes < 1) return 'under a minute'
-  if (minutes < 60) return plural(minutes, 'minute')
-  return plural(Math.round(minutes / 60), 'hour')
-}
-
-function plural(count: number, unit: string): string {
-  return `${count} ${unit}${count !== 1 ? 's' : ''}`
+  if (!Number.isFinite(minutes) || minutes < 1) return t.interval.now
+  if (minutes < 60) return t.interval.minutes(minutes)
+  return t.interval.hours(Math.round(minutes / 60))
 }

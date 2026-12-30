@@ -39,11 +39,12 @@ Your AI Learning Hub. Upload study materials, generate practice tests, create fl
 - 📚 **Document Management** - Upload PDFs, DOCX, TXT, or paste text directly
 - 🤖 **Multiple AI Models** - Choose from GPT-6.1, Claude, Gemini and more via OpenRouter
 - 📝 **Practice Tests** - Generate customizable tests with AI-powered questions
-- 🎴 **Flashcards** - Create and study flashcards with spaced repetition; tick several decks to study them together in one mixed session; practice one or more decks before an exam without changing your schedule; cards you keep forgetting are flagged "Needs attention"; after flipping a card, ask the AI to explain the answer from your deck material and chat about it, or fix the card on the spot
+- 🎴 **Flashcards** - Create and study flashcards with spaced repetition; study everything that is due at once, one deck, or several decks together; practice one or more decks before an exam without changing your schedule; cards you keep forgetting are marked as difficult; next to the answer, ask the AI to explain the answer from your deck material and chat about it, or fix the card on the spot
 - 📁 **Subject Organization** - Organize your learning materials by subject
 - 📊 **Progress Tracking** - Track your learning progress and performance
+- 🌍 **German and English** - Chosen per device
 - 🌗 **Light/Dark Theme** - Follows your system setting, or always light or dark on this device
-- 💾 **Automatic Backups** - Daily snapshot backups of the database, keep 14
+- 💾 **Automatic Backups** - Daily snapshot backups of the database, keep 14; the settings show the last one
 - 🐳 **Single Container** - Easy deployment with Docker
 
 ## Quick Start
@@ -168,7 +169,7 @@ make Scio fit for the open internet: keep it in your private network.
 ## API keys for other programs
 
 Other programs never get your password, but a key each. Create it under **Settings →
-Account → API keys** and copy it right away: it is shown only once, and Scio stores
+API keys** and copy it right away: it is shown only once, and Scio stores
 only its hash. You see when each key was last used and can revoke it with immediate effect.
 
 A key can only read, and only this:
@@ -243,17 +244,17 @@ the folder and this command.
 The app creates automatic daily backups of the database (about a minute after
 startup, then every 24 hours) into `data/backups/`. Each backup is a consistent
 snapshot named `scio-backup-YYYYMMDD-HHMMSS.db`, verified with an integrity
-check, and the 14 most recent backups are kept. You can also trigger a backup
-any time via `POST /api/settings/backups`
-(`GET /api/settings/backups` lists them).
+check, and the 14 most recent backups are kept. **Settings → Backup** shows
+the last one and whether it failed, and makes one right away (API:
+`GET` and `POST /api/settings/backups`).
 
 To keep them on another device, mount a folder of it on the server, make it
 writable for user 1000 (or your `user:`), and enable the two lines for
 `/backups` in `docker-compose.yml` (see `docker-compose.yml.template`). Earlier
 backups stay in `data/backups/`; Scio no longer lists or removes them. If the
 folder is missing, full or not writable, Scio keeps running without that backup,
-writes the reason to the log and tries again a day later. Check once that
-`POST /api/settings/backups` puts a file on the other device: if the device is
+shows the reason in the settings and tries again a day later. Check once that
+"Back up now" puts a file on the other device: if the device is
 not mounted, the server may silently write to its own disk instead.
 
 In addition, the first start of another version copies the database before it is

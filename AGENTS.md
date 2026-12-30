@@ -127,8 +127,15 @@ tests at real data or a real AI.
   invalidate every affected query key; every mutation needs visible error
   handling (no silent `catch`). New UI uses the utility names mapped in
   `src/index.css` (`brand` is the colour of Scio, `primary` the main button; never raw colours), the shared components in `src/components/` (PageHeader,
-  List/RowActions, EmptyState, OptionCard …) and the colours from
-  `lib/studyColors.ts`. UI text is English.
+  List/RowActions, LinkRow, Choices, ConfirmDialog, EmptyState, OptionCard …) and
+  the colours from `lib/studyColors.ts`.
+- Texts: every text the user sees is in `src/lib/i18n/de.ts` and `en.ts` with the
+  same key and read as `t.area.key` while rendering, never in a constant of a
+  module. German uses Swiss spelling ("ss", never "ß") and "du". Dates and
+  numbers use `locale()`.
+- Errors for the user are `ApiError` or `UserError` (`app/errors.py`) with a stable
+  code and an English message; the German text goes to `lib/i18n/errors.de.ts`
+  (a test compares both).
 
 ## Hard rules
 
@@ -218,6 +225,8 @@ approved on 2026-12-29.
   Scripts stay strict.
 - app-standard, API: `/api/` without `v1`, because life-hub and the Obsidian
   plugin use these addresses.
+- app-standard, language: the choice is in the browser (`localStorage`) instead of
+  a cookie, because the server renders no pages.
 - app-standard, configuration and data: `DATABASE_PATH`, `UPLOADS_PATH` and
   three folders next to the Compose file instead of `DATA_DIR` and one volume,
   so existing installations keep working.

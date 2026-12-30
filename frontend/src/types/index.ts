@@ -134,6 +134,8 @@ export interface Test {
   completed_at: string | null
   score: number | null
   total_questions: number
+  /** Only counted in the list, for a test in progress */
+  answered_questions: number
   correct_answers: number | null
   created_at: string
 }
@@ -569,6 +571,15 @@ export interface SessionInfo {
   required: boolean
   username: string | null
   other_sessions: number
+  /** For devices that have not chosen one; null: the browser decides */
+  default_language: 'de' | 'en' | null
+}
+
+export interface BackupStatus {
+  /** Newest first */
+  backups: { file_name: string; size_bytes: number; created_at: string }[]
+  /** Set while the latest attempt failed */
+  last_failure: { failed_at: string; reason: string } | null
 }
 
 /** A key with which another program reads from Scio. */

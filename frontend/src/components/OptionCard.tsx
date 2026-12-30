@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Check } from 'lucide-react'
+import { t } from '@/lib/i18n'
 import { cn, formatContextLength, formatPricePerMillion } from '@/lib/utils'
 import type { AIModel } from '@/types'
 
@@ -22,7 +23,7 @@ export function OptionCard({ selected, onClick, indicator, disabled, children }:
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'flex w-full items-start gap-3 rounded-lg border p-3 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        'flex w-full items-start gap-3 rounded-lg border border-input p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50',
         'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
         selected ? 'border-brand ring-1 ring-brand' : !disabled && 'hover:bg-accent/60'
       )}
@@ -53,17 +54,20 @@ export function ModelOptionLabel({ model }: { model: AIModel }) {
       <div className="flex items-start justify-between gap-2">
         <span className="font-medium">{model.name}</span>
         {model.context_length && (
-          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-            {formatContextLength(model.context_length)} ctx
+          <span className="shrink-0 text-[13px] text-muted-foreground">
+            {t.models.context(formatContextLength(model.context_length))}
           </span>
         )}
       </div>
       {model.description && (
-        <p className="mt-0.5 text-xs text-muted-foreground">{model.description}</p>
+        <p className="mt-0.5 text-[13px] text-muted-foreground">{model.description}</p>
       )}
       {model.pricing && (
-        <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-          {formatPricePerMillion(model.pricing.prompt)} / {formatPricePerMillion(model.pricing.completion)} per 1M tokens
+        <p className="mt-0.5 text-[13px] text-muted-foreground">
+          {t.create.modelPrice(
+            formatPricePerMillion(model.pricing.prompt),
+            formatPricePerMillion(model.pricing.completion)
+          )}
         </p>
       )}
     </>
@@ -75,9 +79,7 @@ export function DocumentOptionLabel({ title, docType }: { title: string; docType
   return (
     <>
       <span className="block font-medium">{title}</span>
-      <span className="block text-xs capitalize text-muted-foreground">
-        {docType.replace('_', ' ')}
-      </span>
+      <span className="block text-[13px] text-muted-foreground">{docType}</span>
     </>
   )
 }

@@ -13,6 +13,7 @@ export const queryKeys = {
   modelsAll: ['models', true] as const,
   apiKeys: ['apiKeys'] as const,
   settings: ['settings'] as const,
+  backups: ['backups'] as const,
   openRouterStatus: ['providers', 'openrouter'] as const,
   claudeStatus: ['providers', 'claude'] as const,
   chatgptStatus: ['providers', 'chatgpt'] as const,

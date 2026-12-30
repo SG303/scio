@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { OptionCard, DocumentOptionLabel } from '@/components/OptionCard'
+import { docTypeLabel } from '@/components/AddDocumentDialog'
 import { groupDocuments } from '@/lib/documents'
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import type { Document } from '@/types'
 
@@ -50,7 +52,9 @@ export function DocumentPicker({ documents, selectedIds, onToggle, className }: 
             >
               <DocumentOptionLabel
                 title={document.title}
-                docType={chapters.length > 0 ? `${document.doc_type} · whole book` : document.doc_type}
+                docType={[docTypeLabel(document.doc_type), chapters.length > 0 && t.documents.wholeBook]
+                  .filter(Boolean)
+                  .join(', ')}
               />
             </OptionCard>
 
@@ -60,14 +64,14 @@ export function DocumentPicker({ documents, selectedIds, onToggle, className }: 
                   type="button"
                   onClick={() => toggleBook(document.id)}
                   aria-expanded={isOpen}
-                  className="ml-3 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  className="ml-3 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[13px] text-muted-foreground hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <ChevronRight className={cn('h-3.5 w-3.5 transition-transform', isOpen && 'rotate-90')} />
-                  {chapters.length} chapters
-                  {selectedChapters > 0 && <span className="text-brand">({selectedChapters} selected)</span>}
+                  {t.documents.chapters(chapters.length)}
+                  {selectedChapters > 0 && <span>, {t.documents.chaptersSelected(selectedChapters)}</span>}
                 </button>
                 {isOpen && (
-                  <div className="ml-3 grid gap-2 border-l pl-3">
+                  <div className="ml-5 grid gap-2">
                     {chapters.map((chapter) => (
                       <OptionCard
                         key={chapter.id}
@@ -77,8 +81,8 @@ export function DocumentPicker({ documents, selectedIds, onToggle, className }: 
                       >
                         <span className="block font-medium">{chapter.title}</span>
                         {chapter.page_start !== null && (
-                          <span className="block text-xs tabular-nums text-muted-foreground">
-                            Pages {chapter.page_start}–{chapter.page_end}
+                          <span className="block text-[13px] text-muted-foreground">
+                            {t.documents.pages(chapter.page_start, chapter.page_end ?? chapter.page_start)}
                           </span>
                         )}
                       </OptionCard>

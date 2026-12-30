@@ -5,6 +5,7 @@ import App from './App'
 import { Toaster } from '@/components/Toaster'
 import { ThemeProvider } from '@/lib/theme'
 import { LectureEditorProvider } from '@/lib/lectureEditor'
+import { isLanguageChosen, useLanguage } from '@/lib/i18n'
 import { gate } from '@/lib/session'
 import { isSignedOut } from '@/services/api'
 import './index.css'
@@ -42,20 +43,38 @@ const queryClient = new QueryClient({
   },
 })
 
-// Not awaited: without a connection Scio must open at once
-void gate.check()
+/** The texts are read while rendering, so another language builds the page again. */
+function Scio() {
+  const language = useLanguage()
+  return (
+    <React.Fragment key={language}>
+      <App />
+      {/* P3.1: global toast notifications for failed backend calls */}
+      <Toaster />
+    </React.Fragment>
+  )
+}
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <LectureEditorProvider>
-          <App />
-        </LectureEditorProvider>
-        {/* P3.1: global toast notifications for failed backend calls */}
-        <Toaster />
-      </QueryClientProvider>
-    </ThemeProvider>
-  </React.StrictMode>,
-)
+function render() {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <LectureEditorProvider>
+            <Scio />
+          </LectureEditorProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </React.StrictMode>,
+  )
+}
+
+const checked = gate.check()
+if (isLanguageChosen()) {
+  // Not awaited: without a connection Scio must open at once
+  render()
+} else {
+  // The first visit of this device: the answer also names the language
+  void Promise.race([checked, new Promise((resolve) => setTimeout(resolve, 1500))]).then(render)
+}
 

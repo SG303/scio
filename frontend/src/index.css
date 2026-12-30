@@ -185,38 +185,49 @@
 }
 
 /*
- * Generated components (components/ui, not edited by project rule):
- * - The dialog backdrop ships bg-black/80 + backdrop-blur. Calmer scrim without
- *   blur; the two-class selector only matches that overlay.
- * - Progress is a signal, not a main button.
- * - Card has the shadow of an overlay, but is none.
+ * Generated components (components/ui, not edited by project rule): the dialog
+ * backdrop ships bg-black/80 + backdrop-blur. Calmer scrim without blur; the
+ * two-class selector only matches that overlay.
  */
 .bg-black\/80.backdrop-blur-xs {
   background-color: light-dark(rgb(0 0 0 / 0.4), rgb(0 0 0 / 0.65));
   backdrop-filter: none;
 }
 
-[role='progressbar'] > .bg-primary {
-  background-color: var(--accent);
+/* Phones: controls are 44 px high, and dialogs are sheets from the bottom */
+@media (width < 56.25rem) {
+  :is(button, a, input).h-10,
+  :is(button, a).h-9.rounded-md {
+    height: var(--control);
+  }
+
+  :is(button, a).w-10 {
+    width: var(--control);
+  }
 }
 
-.bg-card.shadow-xl {
-  box-shadow: none;
+@media (width < 40rem) {
+  [role='dialog'].fixed.grid {
+    inset: auto 0 0;
+    max-height: 92dvh;
+    overflow-y: auto;
+    translate: 0 0;
+    border-width: 0;
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
+    background: var(--surface);
+    padding: 1.75rem var(--gutter) calc(1.5rem + env(safe-area-inset-bottom));
+  }
+
+  [role='dialog'].fixed.grid > .text-center {
+    padding-right: 1.5rem;
+    text-align: left;
+  }
 }
 
-/* 3D Flashcard flip transforms */
-.perspective-1000 {
-  perspective: 1000px;
-}
-
-.transform-style-3d {
-  transform-style: preserve-3d;
-}
-
-.backface-hidden {
-  backface-visibility: hidden;
-}
-
-.rotate-y-180 {
-  transform: rotateY(180deg);
+@media (width >= 40rem) {
+  [role='dialog'].fixed.grid {
+    border-width: 0;
+    border-radius: var(--radius-l);
+    background: var(--surface);
+  }
 }

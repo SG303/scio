@@ -1,26 +1,14 @@
-import { useState } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowLeft,
-  Plus,
-  Sparkles,
-  ClipboardList,
-  Layers,
-  Trash2,
-  BookOpen,
-  FileText,
-  SearchX,
-  ChevronDown,
-  ArrowRight,
-  NotebookPen,
-} from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { QueryState } from '@/components/QueryState'
-import { PageHeader, SectionHeader } from '@/components/PageHeader'
+import { useState, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ClipboardList, Layers, MoreHorizontal, Pencil, Plus, SearchX, Trash2 } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { EmptyState } from '@/components/EmptyState'
-import { List, ListRow, ListIcon, RowActions, rowLinkClass } from '@/components/List'
-import { deckIsStudiable } from '@/lib/decks'
+import { LinkRow, List, ListRow, RowActions, RowText, rowLinkClass, textButtonClass } from '@/components/List'
+import { PageHeader, SectionHeader } from '@/components/PageHeader'
+import { QueryState } from '@/components/QueryState'
+import { toast } from '@/components/Toaster'
+import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,574 +16,379 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { toast } from '@/components/Toaster'
-import { subjectsApi, testsApi, flashcardsApi, documentsApi, lecturesApi, settingsApi } from '@/services/api'
-import { cn, formatDate, getScoreColor } from '@/lib/utils'
-import { useLectureEditor } from '@/lib/lectureEditor'
-import type { TestConfigInSubject, FlashcardDeckInSubject, LectureListItem } from '@/types'
-import AddToExistingDialog from './AddToExistingDialog'
 import { queryKeys } from '@/lib/constants'
-import { docTypeConfig } from '@/components/AddDocumentDialog'
+import { deckIsStudiable, deckStudyCount } from '@/lib/decks'
+import { t } from '@/lib/i18n'
+import { useLectureEditor } from '@/lib/lectureEditor'
+import { MAX_MIXED_DECKS, studyTargetOf, studyTargetPath } from '@/lib/studyTarget'
+import { cn, formatDay, formatWhen } from '@/lib/utils'
+import { ApiError, documentsApi, lecturesApi, settingsApi, subjectsApi, testsApi } from '@/services/api'
+import type { FlashcardDeckInSubject, LectureListItem, TestConfigInSubject } from '@/types'
+import AddToExistingDialog from './AddToExistingDialog'
+import CreateSubjectDialog from './CreateSubjectDialog'
+
+type Deleting =
+  | { kind: 'subject' }
+  | { kind: 'test'; test: TestConfigInSubject }
+  | { kind: 'lecture'; lecture: LectureListItem }
 
 export default function SubjectDetail() {
   const { subjectId } = useParams<{ subjectId: string }>()
+  const id = Number(subjectId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-
-  const [addToExisting, setAddToExisting] = useState<{
-    type: 'test' | 'deck'
-    item: TestConfigInSubject | FlashcardDeckInSubject
-  } | null>(null)
-  const [deletingTest, setDeletingTest] = useState<TestConfigInSubject | null>(null)
-  const [deletingDeck, setDeletingDeck] = useState<FlashcardDeckInSubject | null>(null)
-  const [deletingLecture, setDeletingLecture] = useState<LectureListItem | null>(null)
   const { openLecture, discardLecture } = useLectureEditor()
 
+  const [adding, setAdding] = useState<
+    { type: 'test'; item: TestConfigInSubject } | { type: 'deck'; item: FlashcardDeckInSubject } | null
+  >(null)
+  const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState<Deleting | null>(null)
+
   const { data: subject, isLoading, error, refetch } = useQuery({
-    queryKey: queryKeys.subject(subjectId),
-    queryFn: () => subjectsApi.get(parseInt(subjectId!)),
-    enabled: !!subjectId,
+    queryKey: queryKeys.subject(id),
+    queryFn: () => subjectsApi.get(id),
   })
-
-  const { data: appSettings } = useQuery({
-    queryKey: queryKeys.settings,
-    queryFn: settingsApi.get,
-  })
-
-  const { data: documents = [] } = useQuery({
-    queryKey: queryKeys.documents,
-    queryFn: documentsApi.list,
-  })
-
-  const lecturesQuery = useQuery({
-    queryKey: queryKeys.lectures(subjectId),
-    queryFn: () => lecturesApi.list(parseInt(subjectId!)),
-    enabled: !!subjectId,
-  })
+  const lecturesQuery = useQuery({ queryKey: queryKeys.lectures(id), queryFn: () => lecturesApi.list(id) })
   const lectures = lecturesQuery.data ?? []
+  const { data: settings } = useQuery({ queryKey: queryKeys.settings, queryFn: settingsApi.get })
+  const { data: documents = [] } = useQuery({ queryKey: queryKeys.documents, queryFn: documentsApi.list })
+  // The list has the values for the edit dialog
+  const { data: subjects = [] } = useQuery({ queryKey: queryKeys.subjects, queryFn: subjectsApi.list })
 
-  const createLectureMutation = useMutation({
-    mutationFn: () => {
-      const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-      return lecturesApi.create(parseInt(subjectId!), `Lecture ${today}`)
-    },
+  const createLecture = useMutation({
+    mutationFn: () => lecturesApi.create(id, t.notes.newTitle(formatDay(new Date()))),
     onSuccess: (lecture) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.lectures(subjectId) })
-      void openLecture({ id: lecture.id, subjectId: lecture.subject_id, subjectTitle: subject?.title ?? '' })
+      queryClient.invalidateQueries({ queryKey: queryKeys.lectures(id) })
+      void openLecture({ id: lecture.id, subjectId: id, subjectTitle: subject?.title ?? '' })
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to create lecture')
+    onError: (err) => toast.error(err.message || t.notes.createFailed),
+  })
+
+  const remove = useMutation({
+    mutationFn: async (target: Deleting) => {
+      if (target.kind === 'subject') await subjectsApi.delete(id, false)
+      else if (target.kind === 'test') await testsApi.deleteConfig(target.test.id)
+      else await lecturesApi.delete(target.lecture.id)
+    },
+    onSuccess: (_, target) => {
+      if (target.kind === 'lecture') {
+        discardLecture(target.lecture.id)
+        queryClient.removeQueries({ queryKey: queryKeys.lecture(target.lecture.id) })
+        queryClient.invalidateQueries({ queryKey: queryKeys.lectures(id) })
+      } else {
+        queryClient.invalidateQueries({ queryKey: queryKeys.subjects })
+        queryClient.invalidateQueries({ queryKey: queryKeys.tests })
+        queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
+      }
+      if (target.kind === 'test') queryClient.invalidateQueries({ queryKey: queryKeys.subject(id) })
+      setDeleting(null)
+      if (target.kind === 'subject') navigate('/subjects', { replace: true })
+    },
+    onError: (err, target) => {
+      const fallback = {
+        subject: t.subjects.deleteFailed,
+        test: t.subjects.testDeleteFailed,
+        lecture: t.notes.deleteFailed,
+      }
+      toast.error(err.message || fallback[target.kind])
     },
   })
 
-  const deleteLectureMutation = useMutation({
-    mutationFn: (lectureId: number) => lecturesApi.delete(lectureId),
-    onSuccess: (_result, lectureId) => {
-      discardLecture(lectureId)
-      queryClient.invalidateQueries({ queryKey: queryKeys.lectures(subjectId) })
-      queryClient.removeQueries({ queryKey: queryKeys.lecture(lectureId) })
-      setDeletingLecture(null)
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete lecture')
-    },
-  })
-
-  const deleteTestMutation = useMutation({
-    mutationFn: (configId: number) => testsApi.deleteConfig(configId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.subject(subjectId) })
-      // P3.2: the deleted tests also live in the tests and subjects lists
-      queryClient.invalidateQueries({ queryKey: queryKeys.subjects })
-      queryClient.invalidateQueries({ queryKey: queryKeys.tests })
-      setDeletingTest(null)
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete test')
-    },
-  })
-
-  const deleteDeckMutation = useMutation({
-    mutationFn: (deckId: number) => flashcardsApi.deleteDeck(deckId),
-    onSuccess: (_result, deckId) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.subject(subjectId) })
-      // P3.2: deck lists and a possibly cached deck detail must refresh
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deckId) })
-      setDeletingDeck(null)
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete deck')
-    },
-  })
-
-  if (isLoading) {
-    return <QueryState loading />
-  }
-
-  // P3.3: distinguish a failed query from a subject that doesn't exist
-  if (error) {
-    return <QueryState error={error} onRetry={() => refetch()} />
-  }
-
-  if (!subject) {
+  if (error instanceof ApiError && error.status === 404) {
     return (
-      <div className="mx-auto max-w-5xl">
-        <EmptyState
-          icon={SearchX}
-          title="Subject not found"
-          description="This subject may have been deleted."
-          action={
-            <Button variant="outline" onClick={() => navigate('/subjects')}>
-              Go to Subjects
-            </Button>
-          }
-        />
-      </div>
+      <EmptyState
+        icon={SearchX}
+        title={t.subjects.notFound}
+        description={t.subjects.notFoundText}
+        action={
+          <Link to="/subjects" className={textButtonClass}>
+            {t.nav.subjects}
+          </Link>
+        }
+      />
     )
   }
+  if (isLoading || error || !subject) {
+    return <QueryState loading={isLoading} error={error} onRetry={refetch} />
+  }
 
-  // Material is created in the regular wizards with this subject pre-selected
-  const createTestHref = `/create?subject=${subject.id}`
-  const createDeckHref = `/flashcards/create?subject=${subject.id}`
-  const defaultDocuments = documents.filter((d) => subject.document_ids?.includes(d.id))
+  // Created in the regular wizards with this subject pre-selected
+  const newTest = `/create?subject=${id}`
+  const newDeck = `/flashcards/create?subject=${id}`
+  const defaultDocuments = documents.filter((doc) => subject.document_ids?.includes(doc.id))
+  const dueDecks = subject.flashcard_decks.filter(deckIsStudiable)
+  const due = dueDecks.reduce((sum, deck) => sum + deckStudyCount(deck), 0)
+  const target = studyTargetOf(dueDecks.map((deck) => deck.id).slice(0, MAX_MIXED_DECKS))
+  const progress = [
+    subject.total_cards > 0 && t.subjects.mastered(subject.mastered_cards, subject.total_cards),
+    subject.average_score !== null && t.subjects.average(Math.round(subject.average_score)),
+  ].filter(Boolean)
 
-  const kpis = [
-    { label: 'Tests', value: subject.test_configs.length, className: undefined },
-    { label: 'Decks', value: subject.flashcard_decks.length, className: undefined },
-    {
-      label: 'Avg. score',
-      value: subject.average_score !== null ? `${Math.round(subject.average_score)}%` : '—',
-      className: subject.average_score !== null ? getScoreColor(subject.average_score) : undefined,
-    },
-    {
-      label: 'Cards mastered',
-      value: subject.total_cards > 0
-        ? `${Math.round((subject.mastered_cards / subject.total_cards) * 100)}%`
-        : '—',
-      className: undefined,
-    },
-  ]
+  const addButton = (label: string, name: string, onClick: () => void, disabled = false) => (
+    <button type="button" className={textButtonClass} aria-label={name} onClick={onClick} disabled={disabled}>
+      <Plus className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden />
+      {label}
+    </button>
+  )
+  const empty = (text: string) => <p className="max-w-[55ch] py-2 text-muted-foreground">{text}</p>
+
+  const confirm = (): { title: string; text: string; action: string } => {
+    switch (deleting?.kind) {
+      case 'test':
+        return {
+          title: t.subjects.testDeleteTitle(deleting.test.title),
+          text: t.subjects.testDeleteText,
+          action: t.delete,
+        }
+      case 'lecture':
+        return {
+          title: t.notes.deleteTitle(deleting.lecture.title),
+          text: t.notes.deleteText,
+          action: t.delete,
+        }
+      default:
+        return {
+          title: t.subjects.deleteTitle(subject.title),
+          text: t.subjects.deleteText,
+          action: t.subjects.delete,
+        }
+    }
+  }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div className="space-y-3">
-        <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground" asChild>
-          <Link to="/subjects">
-            <ArrowLeft className="h-4 w-4 mr-1.5" />
-            Subjects
-          </Link>
+    <div>
+      <PageHeader
+        back={{ to: '/subjects', label: t.nav.subjects }}
+        title={subject.title}
+        description={
+          <>
+            {progress.join(', ')}
+            {subject.description && <span className="mt-1.5 block">{subject.description}</span>}
+          </>
+        }
+        actions={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="-mr-2.5 text-muted-foreground hover:text-foreground"
+                aria-label={t.subjects.more}
+              >
+                <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[12rem]">
+              <DropdownMenuItem onClick={() => setEditing(true)}>
+                <Pencil className="mr-2 h-4 w-4" />
+                {t.subjects.edit}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => setDeleting({ kind: 'subject' })}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                {t.subjects.delete}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
+
+      {target && (
+        <Button asChild className="mt-6">
+          <Link to={studyTargetPath(target)}>{t.decks.studyCount(due)}</Link>
         </Button>
-        <PageHeader
-          title={<span className="break-words">{subject.title}</span>}
-          description={subject.description || undefined}
-          actions={
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button>
-                  <Sparkles className="h-4 w-4 mr-2" />
-                  Create Learning Material
-                  <ChevronDown className="h-4 w-4 ml-1.5" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[12rem]">
-                <DropdownMenuItem asChild>
-                  <Link to={createTestHref}>
-                    <ClipboardList className="h-4 w-4 mr-2" />
-                    Practice test
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link to={createDeckHref}>
-                    <Layers className="h-4 w-4 mr-2" />
-                    Flashcard deck
-                  </Link>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-        />
-        {/* Subject defaults */}
-        {subject.ai_model_name && (
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5" />
-              {subject.ai_model_name}
-            </span>
-          </div>
+      )}
+
+      <Section
+        title={t.notes.title}
+        action={addButton(
+          t.notes.add,
+          t.notes.addLabel,
+          () => createLecture.mutate(),
+          createLecture.isPending
         )}
-      </div>
-
-      {/* Stats Overview */}
-      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card md:grid-cols-4">
-        {kpis.map((kpi, i) => (
-          <div
-            key={kpi.label}
-            className={cn(
-              'p-5',
-              i % 2 === 1 && 'border-l',
-              i >= 2 && 'border-t md:border-t-0',
-              i === 2 && 'md:border-l'
-            )}
-          >
-            <dt className="text-sm text-muted-foreground">{kpi.label}</dt>
-            <dd className={cn('mt-1 text-2xl font-semibold tabular-nums tracking-tight', kpi.className)}>
-              {kpi.value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-
-      {/* Lecture notes — written in the editor dock */}
-      <section className="space-y-3">
-        <SectionHeader
-          title="Lectures"
-          meta={lectures.length}
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => createLectureMutation.mutate()}
-              disabled={createLectureMutation.isPending}
-            >
-              <Plus className="h-4 w-4 mr-1.5" />
-              New lecture
-            </Button>
-          }
-        />
+      >
         {lecturesQuery.error ? (
           <QueryState error={lecturesQuery.error} onRetry={() => lecturesQuery.refetch()} />
         ) : lectures.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No lectures yet. Start one during class to take notes; it stays open while you use the rest of Scio.
-          </p>
+          lecturesQuery.data && empty(t.notes.empty)
         ) : (
           <List>
             {lectures.map((lecture) => (
               <ListRow key={lecture.id} interactive>
-                <ListIcon>
-                  <NotebookPen />
-                </ListIcon>
-                <div className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void openLecture({ id: lecture.id, subjectId: subject.id, subjectTitle: subject.title })
-                    }
-                    className={cn('block w-full truncate text-left text-sm font-medium', rowLinkClass)}
-                  >
-                    {lecture.title}
-                  </button>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {lecture.word_count} {lecture.word_count === 1 ? 'word' : 'words'} · Edited {formatDate(lecture.updated_at)}
-                    {lecture.formatted_at && ' · Formatted'}
-                  </p>
-                </div>
-                <RowActions label={`Actions for ${lecture.title}`}>
+                <RowText
+                  title={
+                    <button
+                      type="button"
+                      onClick={() => void openLecture({ id: lecture.id, subjectId: id, subjectTitle: subject.title })}
+                      className={cn('text-left', rowLinkClass)}
+                    >
+                      {lecture.title}
+                    </button>
+                  }
+                  details={[
+                    t.notes.words(lecture.word_count),
+                    t.notes.edited(formatWhen(lecture.updated_at)),
+                    lecture.formatted_at && t.notes.formatted,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                />
+                <RowActions label={t.moreFor(lecture.title)}>
                   <DropdownMenuItem asChild>
-                    <Link to={`${createDeckHref}&lecture=${lecture.id}`}>
-                      <Layers className="h-4 w-4 mr-2" />
-                      Create flashcards
+                    <Link to={`${newDeck}&lecture=${lecture.id}`}>
+                      <Layers className="mr-2 h-4 w-4" />
+                      {t.notes.makeCards}
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
-                    <Link to={`${createTestHref}&lecture=${lecture.id}`}>
-                      <ClipboardList className="h-4 w-4 mr-2" />
-                      Create test
+                    <Link to={`${newTest}&lecture=${lecture.id}`}>
+                      <ClipboardList className="mr-2 h-4 w-4" />
+                      {t.notes.makeTest}
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"
-                    onClick={() => setDeletingLecture(lecture)}
+                    onClick={() => setDeleting({ kind: 'lecture', lecture })}
                   >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    {t.delete}
                   </DropdownMenuItem>
                 </RowActions>
               </ListRow>
             ))}
           </List>
         )}
-      </section>
+      </Section>
 
-      <div className="grid gap-8 lg:grid-cols-2">
-        {/* Tests Section */}
-        <section className="min-w-0 space-y-3">
-          <SectionHeader title="Practice tests" meta={subject.test_configs.length} />
-          {subject.test_configs.length === 0 ? (
-            <EmptyState
-              icon={ClipboardList}
-              title="No tests yet"
-              action={
-                <Button variant="outline" asChild>
-                  <Link to={createTestHref}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Create Test
-                  </Link>
-                </Button>
-              }
-            />
-          ) : (
-            <List>
-              {subject.test_configs.map((config) => (
-                <ListRow key={config.id}>
-                  <ListIcon>
-                    <ClipboardList />
-                  </ListIcon>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-sm font-medium">{config.title}</h3>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {config.num_questions} questions
-                      {config.tests_taken > 0 && <> · {config.tests_taken} taken</>}
-                      {config.best_score !== null && (
-                        <>
-                          {' · '}
-                          <span className={cn('font-medium', getScoreColor(config.best_score))}>
-                            Best {config.best_score}%
-                          </span>
-                        </>
-                      )}
-                    </p>
-                  </div>
-                  <RowActions label={`Actions for ${config.title}`}>
-                    <DropdownMenuItem
-                      onClick={() => setAddToExisting({ type: 'test', item: config })}
-                    >
-                      <Plus className="h-4 w-4 mr-2" />
-                      Add Questions
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => setDeletingTest(config)}
-                    >
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete
-                    </DropdownMenuItem>
-                  </RowActions>
-                </ListRow>
-              ))}
-            </List>
-          )}
-        </section>
-
-        {/* Flashcard Decks Section */}
-        <section className="min-w-0 space-y-3">
-          <SectionHeader title="Flashcard decks" meta={subject.flashcard_decks.length} />
-          {subject.flashcard_decks.length === 0 ? (
-            <EmptyState
-              icon={Layers}
-              title="No decks yet"
-              action={
-                <Button variant="outline" asChild>
-                  <Link to={createDeckHref}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    Create Deck
-                  </Link>
-                </Button>
-              }
-            />
-          ) : (
-            <List>
-              {subject.flashcard_decks.map((deck) => (
-                <ListRow key={deck.id} interactive>
-                  <ListIcon>
-                    <Layers />
-                  </ListIcon>
-                  <div className="min-w-0 flex-1">
-                    <Link
-                      to={`/flashcards/${deck.id}`}
-                      className={cn('block truncate text-sm font-medium', rowLinkClass)}
-                    >
-                      {deck.title}
-                    </Link>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {deck.total_cards} cards
-                      {deck.due_cards > 0 && (
-                        <> · <span className="font-medium text-brand">{deck.due_cards} due</span></>
-                      )}
-                      {deck.new_cards > 0 && <> · {deck.new_cards} new</>}
-                    </p>
-                  </div>
-                  {/* P4.3: disabled when today's quota is actually empty */}
-                  {deckIsStudiable(deck) ? (
-                    <Button variant="outline" size="sm" className="relative z-10 shrink-0" asChild>
-                      <Link to={`/flashcards/${deck.id}/study`}>
-                        <BookOpen className="h-4 w-4 sm:mr-1.5" />
-                        <span className="sr-only sm:not-sr-only">Study</span>
-                      </Link>
-                    </Button>
-                  ) : (
-                    // pointer-events stay on so the click does not fall through to the row link
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="relative z-10 shrink-0 disabled:pointer-events-auto"
-                      disabled
-                    >
-                      <BookOpen className="h-4 w-4 sm:mr-1.5" />
-                      <span className="sr-only sm:not-sr-only">Study</span>
-                    </Button>
-                  )}
-                  <RowActions label={`Actions for ${deck.title}`}>
-                    <DropdownMenuItem
-                      onClick={() => setAddToExisting({ type: 'deck', item: deck })}
-                    >
-                      <Plus className="h-4 w-4 mr-2" />
-                      Add Cards
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => setDeletingDeck(deck)}
-                    >
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete
-                    </DropdownMenuItem>
-                  </RowActions>
-                </ListRow>
-              ))}
-            </List>
-          )}
-        </section>
-      </div>
-
-      {/* Default documents — pre-selected when creating material here */}
-      <section className="space-y-3">
-        <SectionHeader
-          title="Default documents"
-          meta={defaultDocuments.length}
-          action={
-            <Button variant="ghost" size="sm" asChild>
-              <Link to="/documents">
-                All documents
-                <ArrowRight className="h-4 w-4 ml-1" />
-              </Link>
-            </Button>
-          }
-        />
-        {defaultDocuments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No default documents. Edit the subject to pick documents that are pre-selected
-            whenever you create material for it — any other document stays available.
-          </p>
+      <Section
+        title={t.subjects.decks}
+        action={addButton(t.subjects.addDeck, t.subjects.newDeck, () => navigate(newDeck))}
+      >
+        {subject.flashcard_decks.length === 0 ? (
+          empty(t.subjects.noDecks)
         ) : (
           <List>
-            {defaultDocuments.map((doc) => {
-              const Icon = docTypeConfig[doc.doc_type]?.icon ?? FileText
-              return (
-                <ListRow key={doc.id}>
-                  <ListIcon>
-                    <Icon />
-                  </ListIcon>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-sm font-medium">{doc.title}</h3>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {docTypeConfig[doc.doc_type]?.label ?? doc.doc_type}
-                    </p>
-                  </div>
-                </ListRow>
-              )
-            })}
+            {subject.flashcard_decks.map((deck) => (
+              <ListRow key={deck.id} interactive>
+                <RowText
+                  title={
+                    <Link to={`/flashcards/${deck.id}`} className={rowLinkClass}>
+                      {deck.title}
+                    </Link>
+                  }
+                  details={t.count.cards(deck.total_cards)}
+                />
+                {deckIsStudiable(deck) && (
+                  <Link
+                    to={`/flashcards/${deck.id}/study`}
+                    aria-label={t.decks.studyLabel(deck.title, deckStudyCount(deck))}
+                    className={cn(
+                      textButtonClass,
+                      'relative z-10 shrink-0 font-semibold text-brand hover:text-brand'
+                    )}
+                  >
+                    {t.decks.studyCount(deckStudyCount(deck))}
+                  </Link>
+                )}
+                <RowActions label={t.moreFor(deck.title)}>
+                  <DropdownMenuItem onClick={() => setAdding({ type: 'deck', item: deck })}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    {t.subjects.addCards}
+                  </DropdownMenuItem>
+                </RowActions>
+              </ListRow>
+            ))}
           </List>
         )}
-      </section>
+      </Section>
 
-      {/* Add to Existing Dialog */}
-      {addToExisting && (
+      <Section
+        title={t.subjects.tests}
+        action={addButton(t.subjects.addTest, t.subjects.newTest, () => navigate(newTest))}
+      >
+        {subject.test_configs.length === 0 ? (
+          empty(t.subjects.noTests)
+        ) : (
+          <List>
+            {subject.test_configs.map((test) => (
+              <ListRow key={test.id}>
+                <RowText
+                  title={test.title}
+                  details={[
+                    t.count.questions(test.num_questions),
+                    test.tests_taken > 0 && t.subjects.taken(test.tests_taken),
+                    test.best_score !== null && t.subjects.best(test.best_score),
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                />
+                <RowActions label={t.moreFor(test.title)}>
+                  <DropdownMenuItem onClick={() => setAdding({ type: 'test', item: test })}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    {t.subjects.addQuestions}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive focus:text-destructive"
+                    onClick={() => setDeleting({ kind: 'test', test })}
+                  >
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    {t.delete}
+                  </DropdownMenuItem>
+                </RowActions>
+              </ListRow>
+            ))}
+          </List>
+        )}
+      </Section>
+
+      <div className="mt-6">
+        <LinkRow
+          to="/documents"
+          title={t.subjects.documents}
+          value={defaultDocuments.map((doc) => doc.title).join(', ') || t.subjects.noDocuments}
+        />
+      </div>
+
+      {adding && (
         <AddToExistingDialog
-          open={true}
-          onClose={() => setAddToExisting(null)}
-          subjectId={parseInt(subjectId!)}
-          type={addToExisting.type}
-          item={addToExisting.item}
-          defaultAiModelId={subject.ai_model_id ?? appSettings?.default_ai_model_id ?? null}
+          onClose={() => setAdding(null)}
+          subjectId={id}
+          type={adding.type}
+          item={adding.item}
+          defaultAiModelId={subject.ai_model_id ?? settings?.default_ai_model_id ?? null}
         />
       )}
-
-      {/* Delete Test Confirmation */}
-      <Dialog open={deletingTest !== null} onOpenChange={() => setDeletingTest(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Test</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete "{deletingTest?.title}"? All associated test results
-              will also be deleted.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingTest(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => deletingTest && deleteTestMutation.mutate(deletingTest.id)}
-              disabled={deleteTestMutation.isPending}
-            >
-              {deleteTestMutation.isPending ? 'Deleting...' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Lecture Confirmation */}
-      <Dialog open={deletingLecture !== null} onOpenChange={() => setDeletingLecture(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Lecture</DialogTitle>
-            <DialogDescription>
-              Delete "{deletingLecture?.title}"? The notes and their images are deleted permanently.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingLecture(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => deletingLecture && deleteLectureMutation.mutate(deletingLecture.id)}
-              disabled={deleteLectureMutation.isPending}
-            >
-              {deleteLectureMutation.isPending ? 'Deleting...' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Deck Confirmation */}
-      <Dialog open={deletingDeck !== null} onOpenChange={() => setDeletingDeck(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Deck</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete "{deletingDeck?.title}"? All flashcards in this deck
-              will also be deleted.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingDeck(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() => deletingDeck && deleteDeckMutation.mutate(deletingDeck.id)}
-              disabled={deleteDeckMutation.isPending}
-            >
-              {deleteDeckMutation.isPending ? 'Deleting...' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CreateSubjectDialog
+        open={editing}
+        onClose={() => {
+          setEditing(false)
+          queryClient.invalidateQueries({ queryKey: queryKeys.subject(id) })
+        }}
+        editingSubject={subjects.find((other) => other.id === id)}
+      />
+      <ConfirmDialog
+        open={deleting !== null}
+        {...confirm()}
+        pending={remove.isPending}
+        onConfirm={() => deleting && remove.mutate(deleting)}
+        onClose={() => setDeleting(null)}
+      />
     </div>
   )
 }
 
+function Section({ title, action, children }: { title: string; action: ReactNode; children: ReactNode }) {
+  return (
+    <section className="mt-8">
+      <SectionHeader title={title} action={action} />
+      {children}
+    </section>
+  )
+}
