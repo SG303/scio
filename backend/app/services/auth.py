@@ -225,11 +225,7 @@ async def change_password(
     if updated.rowcount != 1:
         await db.rollback()
         raise wrong
-    if not await db.scalar(
-        select(AuthSession.id).where(
-            AuthSession.id == signed_in.session_id, AuthSession.expires_at > utc_now()
-        )
-    ):
+    if not await is_active(db, signed_in):
         await db.rollback()
         raise not_signed_in()
     await db.execute(delete(AuthSession).where(AuthSession.id != signed_in.session_id))
@@ -294,6 +290,16 @@ async def resolve(
         )
         await db.commit()
     return SignedIn(session_id, user_id, username), extend
+
+
+async def is_active(db: AsyncSession, signed_in: SignedIn) -> bool:
+    """Whether the session still counts; it may have ended since the request was read."""
+    found = await db.scalar(
+        select(AuthSession.id).where(
+            AuthSession.id == signed_in.session_id, AuthSession.expires_at > utc_now()
+        )
+    )
+    return found is not None
 
 
 async def end_session(db: AsyncSession, signed_in: SignedIn) -> None:

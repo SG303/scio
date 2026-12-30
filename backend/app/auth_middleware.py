@@ -1,10 +1,11 @@
-"""Finds the session of every API request and refuses those without one.
+"""Finds out who sends an API request and refuses what they may not do.
 
 A plain ASGI middleware and not a FastAPI dependency: FastAPI reads the whole
 body, e.g. an upload of 300 MB, before it asks its dependencies.
 """
 
 import logging
+import re
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
@@ -13,7 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers, MutableHeaders
 
 from app import database
-from app.services import auth
+from app.services import api_keys, auth
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,34 @@ OPEN_ROUTES = {
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/setup"),
 }
+
+
+OPENAPI = "/openapi.json"
+
+# What an API key may read, by the path in the router: life-hub needs the first
+# three, the Obsidian plugin the lecture notes. Other programs rely on these
+# answers, so fields are only added. A key reaches nothing else.
+KEY_ROUTES = {
+    "/api/flashcards/streak",
+    "/api/flashcards/decks",
+    "/api/subjects",
+    "/api/subjects/{subject_id}/lectures",
+    "/api/lectures/{lecture_id}",
+    "/api/lectures/{lecture_id}/images/{name}",
+    OPENAPI,
+}
+_KEY_PATHS = re.compile("|".join(re.sub(r"{\w+}", "[^/]+", path) for path in sorted(KEY_ROUTES)))
+
+
+def _may_use_key(method: str, path: str) -> bool:
+    return method in ("GET", "HEAD") and _KEY_PATHS.fullmatch(path) is not None
+
+
+def bearer_token(headers: Headers) -> str | None:
+    """The key of `Authorization: Bearer`: empty when none follows the word,
+    None when the request has no such header (a proxy may add Basic)."""
+    scheme, _, key = headers.get("authorization", "").strip().partition(" ")
+    return key.strip() if scheme.lower() == "bearer" else None
 
 
 def browser_is_secure(headers: Headers) -> bool | None:
@@ -55,16 +84,10 @@ def session_token(headers: Headers) -> str | None:
     return cookie.value if cookie and cookie.value else None
 
 
-def _refusal(path: str, headers: Headers) -> JSONResponse:
-    error = auth.not_signed_in()
-    status = error.status
-    # Scio up to 0.20 drops a rating for good after a 401, but keeps it after a
-    # 503. An installed app can still show such a version once after an update.
-    if path.endswith("/review") and "x-scio-client" not in headers:
-        status = 503
+def _answer(error: auth.AuthError, status: int | None = None) -> JSONResponse:
     return JSONResponse(
         {"detail": error.message, "code": error.code},
-        status_code=status,
+        status_code=status or error.status,
         headers={"Cache-Control": "no-store"},
     )
 
@@ -74,32 +97,38 @@ class AuthMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send) -> None:
-        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or not (path.startswith("/api/") or path == OPENAPI):
             await self.app(scope, receive, send)
             return
 
+        method = scope["method"]
         headers = Headers(scope=scope)
-        path = scope["path"]
-        token = session_token(headers)
-        found = None
-        if token and (scope["method"], path) != ("GET", "/api/health"):
-            try:
-                async with database.async_session() as db:
-                    found = await auth.resolve(db, token)
-            except SQLAlchemyError:
-                if auth.SIGN_IN_REQUIRED:
-                    raise
-                # Everything works without signing in, so this must not break it
-                logger.warning("The session could not be read", exc_info=True)
-        signed_in, extended = found or (None, False)
-        scope.setdefault("state", {})["signed_in"] = signed_in
+        state = scope.setdefault("state", {})
+        state["signed_in"] = None
+        is_open = (method, path) in OPEN_ROUTES
 
-        if (
-            auth.SIGN_IN_REQUIRED
-            and signed_in is None
-            and (scope["method"], path) not in OPEN_ROUTES
-        ):
-            await _refusal(path, headers)(scope, receive, send)
+        # When a key comes along only the key counts, not the cookie
+        key = bearer_token(headers)
+        if key is not None:
+            if not is_open and (refused := await self._refuse_key(key, method, path)):
+                await _answer(refused)(scope, receive, send)
+            else:
+                await self.app(scope, receive, send)
+            return
+
+        token = session_token(headers)
+        extended = False
+        if token and path != "/api/health":
+            state["signed_in"], extended = await self._session(token)
+
+        if auth.SIGN_IN_REQUIRED and state["signed_in"] is None and not is_open:
+            # Scio up to 0.20 drops a rating for good after a 401, but keeps it
+            # after a 503. An installed app can still show such a version once
+            # after an update.
+            old_client = path.endswith("/review") and "x-scio-client" not in headers
+            answer = _answer(auth.not_signed_in(), 503 if old_client else None)
+            await answer(scope, receive, send)
             return
 
         secure = browser_is_secure(headers)
@@ -116,3 +145,23 @@ class AuthMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_cookie)
+
+    async def _refuse_key(self, key: str, method: str, path: str) -> auth.AuthError | None:
+        async with database.async_session() as db:
+            valid = bool(key) and await api_keys.use_key(db, key)
+        if not valid:
+            return auth.AuthError(401, "invalid_key", "The API key is wrong or revoked.")
+        if not _may_use_key(method, path):
+            return auth.AuthError(403, "session_required", "An API key cannot be used here.")
+        return None
+
+    async def _session(self, token: str) -> tuple[auth.SignedIn | None, bool]:
+        try:
+            async with database.async_session() as db:
+                return await auth.resolve(db, token) or (None, False)
+        except SQLAlchemyError:
+            if auth.SIGN_IN_REQUIRED:
+                raise
+            # Everything works without signing in, so this must not break it
+            logger.warning("The session could not be read", exc_info=True)
+            return None, False

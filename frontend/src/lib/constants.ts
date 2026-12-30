@@ -11,6 +11,7 @@ export const queryKeys = {
   chapterProposal: (documentId: QueryId) => ['chapter-proposal', String(documentId ?? '')] as const,
   models: ['models'] as const,
   modelsAll: ['models', true] as const,
+  apiKeys: ['apiKeys'] as const,
   settings: ['settings'] as const,
   openRouterStatus: ['providers', 'openrouter'] as const,
   claudeStatus: ['providers', 'claude'] as const,

@@ -65,6 +65,23 @@ const shots: Shot[] = [
   { name: 'settings-providers', path: '/settings/providers', ready: 'ChatGPT subscription' },
   { name: 'settings-account-setup', path: '/settings/account', ready: 'One-time code' },
   { name: 'settings-account', path: '/settings/account', ready: 'Change password', auth: 'account=true', signedIn: true },
+  {
+    name: 'settings-account-new-key',
+    path: '/settings/account',
+    ready: 'Change password',
+    auth: 'account=true',
+    signedIn: true,
+    prepare: async (page) => {
+      for (const name of ['life-hub', 'Obsidian']) {
+        await click(page, 'New key')
+        await page.getByLabel('For which program?').fill(name)
+        await click(page, 'Create key')
+        // A new one every time, so always the same for the picture
+        await page.getByTestId('new-key').evaluate((el) => (el.textContent = 'scio_example-not-a-real-key-0000000000000000000'))
+        if (name === 'life-hub') await click(page, 'Done')
+      }
+    },
+  },
   { name: 'sign-in', path: '/', ready: 'Password', auth: 'required=true&account=true' },
   { name: 'settings-templates', path: '/settings/templates', ready: 'Quick quiz' },
   {

@@ -91,6 +91,41 @@ test.describe('while signing in is optional', () => {
   })
 })
 
+test('a key for another program: create, use, revoke', async ({ page, playwright, baseURL }) => {
+  await server(page, { account: true })
+  await page.goto('/settings/account')
+  await signIn(page)
+  await page.getByRole('button', { name: 'New key' }).click()
+  await page.getByLabel('For which program?').fill('life-hub')
+  await page.getByRole('button', { name: 'Create key' }).click()
+  const key = (await page.getByTestId('new-key').innerText()).trim()
+  expect(key).toMatch(/^scio_[\w-]{43}$/)
+  await page.getByRole('button', { name: 'Copy' }).click()
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+
+  // Without the cookie of the browser, like life-hub does it
+  const program = await playwright.request.newContext({ baseURL, extraHTTPHeaders: { authorization: `Bearer ${key}` } })
+  expect((await program.get('/api/flashcards/streak')).status()).toBe(200)
+  expect(await (await program.post('/api/subjects', { data: { title: 'x' } })).json()).toMatchObject({
+    code: 'session_required',
+  })
+
+  // Gone for good once it was closed, and the use shows
+  await page.getByRole('button', { name: 'Done' }).click()
+  await page.reload()
+  await expect(page.getByText('Used just now')).toBeVisible()
+  await expect(page.getByText(key)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Revoke life-hub' }).click()
+  await page.getByRole('button', { name: 'Keep' }).click()
+  await page.getByRole('button', { name: 'Revoke life-hub' }).click()
+  await page.getByRole('button', { name: 'Revoke', exact: true }).click()
+  await expect(toast(page)).toHaveText('Key "life-hub" revoked.')
+  await expect(page.getByRole('heading', { name: 'life-hub' })).toHaveCount(0)
+  expect((await program.get('/api/flashcards/streak')).status()).toBe(401)
+  await program.dispose()
+})
+
 test.describe('once signing in is required', () => {
   test('nothing shows before signing in', async ({ page }) => {
     await signInRequired(page)
@@ -159,6 +194,8 @@ test.describe('once signing in is required', () => {
     await signIn(page)
     await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
     const editor = page.locator('.ProseMirror')
+    // Loaded first: a note that cannot be loaded would rightly ask to sign in
+    await expect(editor).toContainText('for distances.')
     for (const round of ['First', 'Second']) {
       await expire(page)
       await editor.getByText('for distances.').click()

@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 // Light/dark theme. "system" follows the device; "light" and "dark" pin one
 // with data-theme on <html> (see tokens.css) and are remembered on this device.
-// The inline script in index.html does the same before the first paint.
+// public/theme.js does the same before the first paint.
 
 export type ThemeChoice = 'system' | 'light' | 'dark'
 

@@ -1,4 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { ApiKeys } from '@/components/auth/ApiKeys'
 import { AuthField } from '@/components/auth/AuthField'
 import { SetupForm } from '@/components/auth/SetupForm'
 import { SignInForm } from '@/components/auth/SignInForm'
@@ -140,6 +141,7 @@ function SignedIn({ session }: { session: SessionInfo }) {
           </div>
         )}
       </Section>
+      <ApiKeys />
       <ChangePassword username={session.username ?? ''} />
     </>
   )
@@ -190,7 +192,7 @@ function ChangePassword({ username }: { username: string }) {
         <AuthField label="Current password" autoComplete="current-password" {...field('current')} />
         <AuthField
           label="New password"
-          hint="At least 10 characters. Other devices are signed out."
+          hint="At least 10 characters. Other devices are signed out, API keys stay valid."
           autoComplete="new-password"
           {...field('password')}
         />

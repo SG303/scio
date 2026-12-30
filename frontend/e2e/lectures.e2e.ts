@@ -176,6 +176,21 @@ test.describe('text typed right before', () => {
   })
 })
 
+test.describe('pictures on other websites', () => {
+  test.use({ allowedErrors: [/example\.com\/moon\.png/] })
+
+  test('are not loaded and appear as links', async ({ page }) => {
+    await page.request.patch('/api/lectures/1', {
+      data: { content: 'Look:\n\n![Moon](https://example.com/moon.png)\n\nThe end.' },
+    })
+    await page.goto('/subjects/1')
+    await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
+    await expect(page.locator('.ProseMirror')).toContainText('The end.')
+    await expect(page.getByText('Pictures on other websites are not loaded')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'https://example.com/moon.png' })).toHaveAttribute('target', '_blank')
+  })
+})
+
 test.describe('after an update', () => {
   test.use({ allowedErrors: [/Failed to load resource|MarkdownEditor|default/] })
 

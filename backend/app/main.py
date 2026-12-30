@@ -110,6 +110,24 @@ app = FastAPI(
     description="Your AI Learning Hub - Generate practice tests, create flashcards, and organize your learning journey",
     version=VERSION,
     lifespan=lifespan,
+    # The page at /docs loads scripts from another host. The description itself
+    # stays at /openapi.json.
+    docs_url="/docs" if settings.debug else None,
+    redoc_url=None,
+)
+
+# What a page of Scio may load: only from Scio itself. Inline styles stay
+# allowed, because the note editor and the charts set them; scripts stay strict.
+CONTENT_SECURITY_POLICY = "; ".join(
+    [
+        "default-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    ]
 )
 
 
@@ -155,6 +173,8 @@ async def protect_mutations(request: Request, call_next):
     response = await call_next(request)
     # No other site may show Scio in a frame and trick a click on a hidden button
     response.headers["X-Frame-Options"] = "DENY"
+    if not request.url.path.startswith("/docs"):  # only with DEBUG, see above
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
     return response
