@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Docker smoke test: builds the image and starts it with an empty database,
 # without API keys and AI calls:
-# - as it is, checking health, the app version and the web page;
-# - hardened like docker-compose.yml.template: healthy, saves, keeps its data
-#   over a restart, and refuses folders it cannot write to.
+# - as it is, checking health, the app version, the web page and that it runs
+#   without root and is closed without signing in;
+# - hardened like docker-compose.yml.template: healthy, creates the account with
+#   the setup code, saves, keeps data and sign-in over a restart, and refuses
+#   folders it cannot write to.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -16,7 +18,10 @@ HARDENED=(
 	-v "$NAME-data:/app/data" -v "$NAME-uploads:/app/uploads" -v "$NAME-claude:/app/claude"
 )
 
+COOKIES=""
+
 cleanup() {
+	rm -f "$COOKIES"
 	docker rm -f -v "$NAME" >/dev/null 2>&1 || true
 	docker volume rm "${VOLUMES[@]}" >/dev/null 2>&1 || true
 }
@@ -48,8 +53,17 @@ wait_healthy() {
 	fail "the container is '$status' instead of healthy after 60 attempts"
 }
 
+# api PATH [curl options...]: like a browser that is signed in
+api() {
+	local path="$1"
+	shift
+	curl -fsS --max-time 5 -b "$COOKIES" -c "$COOKIES" -H "Origin: $base" \
+		-H 'Content-Type: application/json' "$@" "$base/api$path"
+}
+
 docker build -t "$IMAGE" .
 cleanup
+COOKIES="$(mktemp)"
 
 start
 wait_healthy
@@ -65,15 +79,23 @@ page="$(curl -fsS --max-time 5 "$base/")" || fail "the web page failed"
 grep -q '<div id="root">' <<<"$page" || fail "/ does not serve the frontend"
 echo "ok: / serves the frontend"
 
+[ "$(docker exec "$NAME" id -u)" = 1000 ] || fail "the image runs as root"
+status="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$base/api/subjects")"
+[ "$status" = 401 ] || fail "/api/subjects answers $status without signing in"
+echo "ok: runs without root and is closed without signing in"
+
 start "${HARDENED[@]}"
 wait_healthy
-curl -fsS --max-time 5 -H 'Content-Type: application/json' -d '{"title":"Smoke test"}' \
-	"$base/api/subjects" >/dev/null || fail "saving failed in the hardened container"
+# From stdin, so that the code never shows in a process list
+docker exec "$NAME" cat /app/data/setup-code |
+	jq -R '{code: ., username: "smoke", password: "smoke-test-password"}' |
+	api /auth/setup -d @- >/dev/null || fail "the account could not be created"
+api /subjects -d '{"title":"Smoke test"}' >/dev/null || fail "saving failed in the hardened container"
 start "${HARDENED[@]}"
 wait_healthy
-subjects="$(curl -fsS --max-time 5 "$base/api/subjects")" || fail "/api/subjects failed"
+subjects="$(api /subjects)" || fail "/api/subjects failed, or the sign-in did not survive a restart"
 [ "$(jq -r '.[].title' <<<"$subjects")" = "Smoke test" ] || fail "the data did not survive a restart"
-echo "ok: runs hardened and keeps its data"
+echo "ok: runs hardened, keeps its data and the sign-in"
 
 docker run --rm --user root -v "$NAME-data:/data" --entrypoint chown "$IMAGE" -R root:root /data
 start "${HARDENED[@]}"

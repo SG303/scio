@@ -6,6 +6,42 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.24.0] - 2026-12-30
+
+### Changed
+
+- **Signing in is required.** Without it Scio only shows the sign-in page, or the
+  setup while there is no account. Devices that are signed in notice nothing.
+- Other programs need an API key, also for reading. Writing without a key needs the
+  `Origin` header, which every browser sends.
+- The Docker image runs as user 1000 instead of root.
+
+### Fixed
+
+- A page opened without a connection stays open when the connection returns and the
+  sign-in has expired: studying goes on, and signing in happens over it.
+
+### Upgrade notes
+
+- **Sign in on your devices before the update**, or do it afterwards on the sign-in
+  page. No account yet: Scio asks for one, with the one-time code from
+  `docker compose exec scio cat /app/data/setup-code`. Forgot the password:
+  `docker compose exec scio python -m app.tools.reset_password`.
+- **Programs that read from Scio** (life-hub, the Obsidian plugin from 0.2.0, your own
+  scripts) get `401` until they have a key from Settings → API keys.
+- **Installations that ran as root**, without `user:` in `docker-compose.yml`, stop with
+  a message until the folders belong to user 1000. Before the update:
+
+  ```bash
+  docker compose stop scio
+  docker compose run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_READ_SEARCH \
+    --entrypoint chown scio -Rh 1000:1000 /app/data /app/uploads /app/claude
+  ```
+
+  Installations with `user:`, like in the template since 0.19.0, change nothing.
+- **Going back** to 0.23.1 works with the data of this version. Account, sign-ins and
+  keys stay; Scio then opens without signing in again.
+
 ## [v0.23.1] - 2026-12-30
 
 ### Fixed

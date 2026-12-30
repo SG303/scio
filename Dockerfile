@@ -62,14 +62,14 @@ COPY backend/app ./app
 COPY --from=frontend-builder /app/frontend/dist /app/static
 
 # Directories for data and uploads, and a user without special rights for them.
-# The image still starts as root, because folders of existing installations
-# belong to root; the Compose template selects the user (see README.md,
-# "Running without root").
+# Folders mounted there must belong to this user, otherwise Scio stops and its
+# log names the command (see README.md, "Running without root").
 RUN groupadd --gid 1000 scio \
     && useradd --uid 1000 --gid 1000 --no-create-home --home-dir /app/claude \
         --shell /usr/sbin/nologin scio \
     && mkdir -p /app/data /app/uploads /app/claude \
     && chown scio:scio /app/data /app/uploads /app/claude
+USER 1000:1000
 
 # Expose port
 EXPOSE 8000

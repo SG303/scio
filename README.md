@@ -87,12 +87,14 @@ docker compose logs -f
 ### 3. Access the App
 
 Open [http://localhost:8001](http://localhost:8001) in your browser. Scio needs Chrome 123, Safari 17.5,
-Firefox 128 or newer.
+Firefox 128 or newer. It asks you to create your [account](#account) first; the
+one-time code for that is in a file on the server.
 
 #### Behind a reverse proxy (Traefik, nginx, Caddy)
 
 The proxy must preserve the public `Host` header (Traefik does by default). Nothing else is
-needed; `X-Forwarded-*` headers are ignored.
+needed; `X-Forwarded-*` headers are ignored. The `Origin` header must pass through as well,
+because Scio saves nothing without it.
 
 ## Usage
 
@@ -140,8 +142,8 @@ After submission, see:
 
 ## Account
 
-Scio has one account. For now it is optional: Scio also opens without signing in,
-and says so under **Settings → Account**. A later version will require it.
+Scio has one account. Nothing opens without signing in, except the health check at
+`/api/health`; other programs need an [API key](#api-keys-for-other-programs).
 
 1. Read the one-time code on the server. It is only in this file, never in the log,
    and the file disappears once the account exists:
@@ -150,8 +152,8 @@ and says so under **Settings → Account**. A later version will require it.
    docker compose exec scio cat /app/data/setup-code
    ```
 
-2. Open **Settings → Account** and create the account with the code, a user name and a
-   password of at least 10 characters.
+2. Open Scio and create the account with the code, a user name and a password of at
+   least 10 characters. Every start writes a new code while there is no account.
 3. Sign in once on every device. You stay signed in as long as you open Scio there at
    least every 90 days.
 
@@ -160,6 +162,9 @@ Forgot the password? This asks for a new one and signs out every device:
 ```bash
 docker compose exec scio python -m app.tools.reset_password
 ```
+
+After five wrong attempts there is a pause of one minute. The sign-in belongs to the
+address: under another one (IP address, name, HTTPS) you sign in once more.
 
 If the sign-in expires while a page is open, Scio asks for it over that page. Flashcard
 ratings and lecture notes wait on the device meanwhile. Restoring an old backup of the
@@ -190,7 +195,7 @@ browser, never in addition to it.
 | Answer | Meaning |
 |--------|---------|
 | `401` `invalid_key` | The key is wrong, empty or revoked |
-| `401` `not_signed_in` | No key was sent (only once signing in is required) |
+| `401` `not_signed_in` | No key was sent |
 | `403` `session_required` | A key cannot be used here |
 
 Keys stay valid when you change the password. Restoring an old backup also brings back
@@ -217,14 +222,14 @@ The app stores data in three directories (mounted as Docker volumes):
 
 ### Running without root
 
-`docker-compose.yml.template` runs Scio as user 1000 without special rights and
-with a read-only file system. The three directories must belong to that user. If
-your user ID (`id -u`) is not 1000, put your own IDs in `user:`.
+Scio runs as user 1000; `docker-compose.yml.template` also takes away all special
+rights and makes the file system read-only. The three directories must belong to
+that user. If your user ID (`id -u`) is not 1000, put your own IDs in `user:`.
 
-An installation from before 0.19.0 runs as root and keeps working unchanged. To
-switch it, stop Scio, give the directories to user 1000, then copy the lines from
-`user:` to `no-new-privileges:true` from the template into your
-`docker-compose.yml`:
+An installation that ran as root (without `user:` in its `docker-compose.yml`) does
+not start with 0.24.0 or newer until the directories belong to user 1000. Nothing
+is lost. Stop Scio, change the owner, and copy the lines from `user:` to
+`no-new-privileges:true` from the template into your `docker-compose.yml`:
 
 ```bash
 docker compose stop scio
@@ -234,8 +239,8 @@ docker compose run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_READ
 docker compose up -d scio
 ```
 
-To go back, remove the lines again. Files created as root in the meantime need the
-`chown` once more before the next switch, and so does a restored old backup. If
+To keep running as root instead, set `user: "0:0"`. Files created as root need the
+`chown` before the next switch, and so does a restored old backup. If
 Scio cannot write to `data/` or `uploads/`, it does not start, and its log names
 the folder and this command.
 
@@ -411,6 +416,10 @@ scio/
 - **Container**: Docker with multi-stage build
 
 ## Troubleshooting
+
+### Scio asks to sign in and you cannot
+See [Account](#account): the first account needs the one-time code from the server, and
+one command there sets a new password.
 
 ### Scio does not start
 `docker compose logs` names the reason in its last lines, for example a folder it

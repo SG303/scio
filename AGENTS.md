@@ -16,8 +16,7 @@ Keep this file and [docs/architecture.md](docs/architecture.md) current.
 **Key constraints:**
 
 - **Single-user project.** One account, no multi-user features: intended, not
-  forgotten. Do not add user management. Signing in is optional until the
-  owner explicitly says otherwise (`SIGN_IN_REQUIRED` in `services/auth.py`).
+  forgotten. Do not add user management. Signing in is required since 0.24.0.
 - The owner is **not a developer**: results must be verifiable by clicking in
   the UI, not through command-line output.
 - Every OpenRouter call **costs the owner real money**. Build generation logic
@@ -77,8 +76,8 @@ reload the resume prompt appears").
 
 `frontend/e2e/` (Playwright) runs the built frontend against the real backend.
 `backend/tests/e2e_server.py` starts it on a temporary database with invented
-sample data, a fixed time and no API key; every test starts with fresh data
-and fails on console errors or requests to other hosts. Never point these
+sample data, a fixed time and no API key; every test starts signed in, with
+fresh data, and fails on console errors or requests to other hosts. Never point these
 tests at real data or a real AI.
 
 - Files are named `*.e2e.ts`, because Vitest picks up `*.test.ts` and `*.spec.ts`.
@@ -170,14 +169,15 @@ Never break these; the reasons are in
   check. Notes are never deleted implicitly.
 - **Chapter splitting:** the AI never sees the whole book, and nothing is
   saved before the owner confirms the preview.
-- **Signing in:** never set `SIGN_IN_REQUIRED` without the owner's explicit
-  OK. New API routes are closed by themselves; only `OPEN_ROUTES` and, for API
-  keys, `KEY_ROUTES` in `auth_middleware.py` are not. life-hub and the Obsidian
+- **Signing in:** never add a way around it, also no setting. New API routes
+  are closed by themselves; only `OPEN_ROUTES` and, for API keys, `KEY_ROUTES`
+  in `auth_middleware.py` are not. life-hub and the Obsidian
   plugin rely on the answers of `KEY_ROUTES`: only add fields. All requests of the frontend go through
   `request()` in `services/api.ts`, and nothing in the background opens the
   sign-in sheet. Never log the setup code, a password, a token or a key.
-- **Cross-origin writes:** keep the Origin check on API mutations; `*` in
-  `ALLOWED_ORIGINS` only enables CORS reads.
+- **Cross-origin writes:** keep the Origin check on API mutations; without an
+  Origin only a request with an API key passes it. `*` in `ALLOWED_ORIGINS`
+  only enables CORS reads.
 - The service worker never caches `/api/**`.
 - Exam objectives stay freely deselectable in the wizard; do not force them.
 

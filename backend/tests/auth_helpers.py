@@ -11,7 +11,7 @@ from sqlalchemy.pool import NullPool
 from app import database, main
 from app.config import get_settings
 from app.models import Base
-from app.services import auth
+from app.services import auth, claude_cli
 from app.services.passwords import Attempts
 from app.tools import reset_password
 
@@ -34,7 +34,9 @@ def scio(tmp_path, monkeypatch):
     for module in (main, database, reset_password):
         monkeypatch.setattr(module, "async_session", sessions)
     monkeypatch.setattr(auth, "attempts", Attempts())
-    monkeypatch.setattr(auth, "SIGN_IN_REQUIRED", False)
+    # Tests call every address: they must never reach the Claude CLI of the host
+    monkeypatch.setattr(claude_cli, "cli_path", lambda: None)
+    monkeypatch.setattr(claude_cli, "can_install", lambda: False)
 
     async def init_db():
         async with engine.begin() as conn:
@@ -50,11 +52,6 @@ def scio(tmp_path, monkeypatch):
         browser.path = path
         browser.sessions = sessions
         yield browser
-
-
-@pytest.fixture
-def required(scio, monkeypatch):
-    monkeypatch.setattr(auth, "SIGN_IN_REQUIRED", True)
 
 
 def code_of(scio):

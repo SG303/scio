@@ -51,9 +51,7 @@ export default function Settings() {
         ? t.providers.summary(connected.join(', '))
         : t.providers.summaryNone
       : undefined
-  const account = signedIn
-    ? session.username
-    : session && (session.state === 'setup' ? t.account.notSetUp : t.account.notSignedIn)
+  const account = signedIn ? session.username : session && t.account.notSignedIn
 
   const row = (section: Section, title: string, value: ReactNode, children: ReactNode) => (
     <OpenRow title={title} value={value} to={`/settings/${section}`} closeTo="/settings" open={open === section}>

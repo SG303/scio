@@ -1,5 +1,5 @@
 """Signing in: the test list "Tests for login and keys" of the app standard. The
-keys are in test_api_keys.py. `required` switches on what a later version does."""
+keys are in test_api_keys.py."""
 
 import asyncio
 from datetime import timedelta
@@ -23,28 +23,28 @@ from app.services import auth, passwords
 from app.services.passwords import Attempts, hash_password, verify_password
 from app.tools import reset_password
 
-# ---------- optional ----------
+# ---------- 1. closed without a session ----------
 
 
-def test_without_an_account_everything_works_as_before(scio):
+def test_without_an_account_only_the_setup_works(scio):
     browser = scio()
     assert browser.get("/api/auth/session").json() == {
         "state": "setup",
-        "required": False,
+        "required": True,
         "username": None,
         "other_sessions": 0,
         "default_language": None,
     }
-    assert browser.post("/api/subjects", json={"title": "Astronomy"}).status_code == 200
-    # With an account and without signing in, too
-    set_up(scio)
-    assert scio().get("/api/subjects").json()[0]["title"] == "Astronomy"
+    for answer in (
+        browser.get("/api/subjects"),
+        browser.post("/api/subjects", json={"title": "Astronomy"}),
+    ):
+        assert (answer.status_code, answer.json()["code"]) == (401, "not_signed_in")
+    assert browser.get("/api/health").json()["status"] == "ok"
+    assert set_up(scio).get("/api/subjects").json() == []
 
 
-# ---------- 1. closed without a session ----------
-
-
-def test_every_route_is_closed_except_the_open_list(scio, required):
+def test_every_route_is_closed_except_the_open_list(scio):
     set_up(scio)
     stranger = scio(**{"x-scio-client": "1"})
     routes = {
@@ -61,9 +61,12 @@ def test_every_route_is_closed_except_the_open_list(scio, required):
         open_routes.add((method, path))
     # Setup and login are open, but refuse an empty request
     assert open_routes == auth_middleware.OPEN_ROUTES
+    # Neither the description of the API nor which addresses exist
+    for path in ("/openapi.json", "/api/does-not-exist"):
+        assert stranger.get(path).status_code == 401
 
 
-def test_refused_before_the_body_is_read(scio, required):
+def test_refused_before_the_body_is_read(scio):
     """An upload of 300 MB must not be received first."""
     read = []
 
@@ -86,7 +89,7 @@ def test_refused_before_the_body_is_read(scio, required):
     assert read == []
 
 
-def test_an_old_version_in_the_browser_keeps_its_ratings(scio, required):
+def test_an_old_version_in_the_browser_keeps_its_ratings(scio):
     """Up to 0.20 a 401 deletes a rating for good, a 503 keeps it."""
     assert scio().post("/api/flashcards/cards/1/review", json={}).status_code == 503
     new = scio(**{"x-scio-client": "0.21.0"})
@@ -206,6 +209,17 @@ def test_other_sites_cannot_use_the_session(scio):
         answer = browser.post("/api/auth/logout", headers={"origin": origin})
         assert answer.status_code == 403, origin
     assert state(browser) == "signed_in"
+
+
+def test_writing_without_an_origin_needs_a_key(scio):
+    """A browser always sends it; test_api_keys.py has the same with a key."""
+    browser = set_up(scio)
+    del browser.headers["origin"]
+    assert browser.get("/api/subjects").status_code == 200
+    login = {"username": "demo", "password": PASSWORD}
+    for path, body in (("/api/subjects", {"title": "x"}), ("/api/auth/login", login)):
+        assert browser.post(path, json=body).status_code == 403
+    assert browser.get("/api/subjects").json() == []
 
 
 # ---------- 5. other sessions ----------

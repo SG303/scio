@@ -1,4 +1,4 @@
-import { card, choose, expect, row, test, toast } from './fixtures'
+import { card, choose, expect, row, test, toast, write } from './fixtures'
 
 test('study a deck with keyboard and buttons, resume after a reload', async ({ page }) => {
   await page.goto('/flashcards')
@@ -178,8 +178,8 @@ test('assign a deck to a subject and delete a deck', async ({ page }) => {
 })
 
 test('a resumed session can be finished when the device clock is behind', async ({ page }) => {
-  const session = await (await page.request.post('/api/flashcards/sessions', { data: { deck_id: 1 } })).json()
-  await page.request.post(`/api/flashcards/cards/1/review?session_id=${session.id}`, { data: { rating: 3 } })
+  const session = await write(page, 'post', '/flashcards/sessions', { data: { deck_id: 1 } })
+  await write(page, 'post', `/flashcards/cards/1/review?session_id=${session.id}`, { data: { rating: 3 } })
   await page.clock.setSystemTime('2026-03-11T09:50:00Z')
   await page.goto('/flashcards/1/study')
   await page.getByRole('button', { name: 'Continue Session' }).click()

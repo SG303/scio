@@ -4,19 +4,15 @@ A plain ASGI middleware and not a FastAPI dependency: FastAPI reads the whole
 body, e.g. an upload of 300 MB, before it asks its dependencies.
 """
 
-import logging
 import re
 from http.cookies import CookieError, SimpleCookie
 from urllib.parse import urlsplit
 
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers, MutableHeaders
 
 from app import database
 from app.services import api_keys, auth
-
-logger = logging.getLogger(__name__)
 
 # Own name per app: cookies are shared between all ports of a host
 SESSION_COOKIE = "scio_session"
@@ -120,9 +116,11 @@ class AuthMiddleware:
         token = session_token(headers)
         extended = False
         if token and path != "/api/health":
-            state["signed_in"], extended = await self._session(token)
+            async with database.async_session() as db:
+                if found := await auth.resolve(db, token):
+                    state["signed_in"], extended = found
 
-        if auth.SIGN_IN_REQUIRED and state["signed_in"] is None and not is_open:
+        if state["signed_in"] is None and not is_open:
             # Scio up to 0.20 drops a rating for good after a 401, but keeps it
             # after a 503. An installed app can still show such a version once
             # after an update.
@@ -154,14 +152,3 @@ class AuthMiddleware:
         if not _may_use_key(method, path):
             return auth.AuthError(403, "session_required", "An API key cannot be used here.")
         return None
-
-    async def _session(self, token: str) -> tuple[auth.SignedIn | None, bool]:
-        try:
-            async with database.async_session() as db:
-                return await auth.resolve(db, token) or (None, False)
-        except SQLAlchemyError:
-            if auth.SIGN_IN_REQUIRED:
-                raise
-            # Everything works without signing in, so this must not break it
-            logger.warning("The session could not be read", exc_info=True)
-            return None, False

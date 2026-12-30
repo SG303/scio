@@ -8,18 +8,14 @@ type Shot = {
   path: string
   /** Text that is only there once the page has its data. */
   ready: string
-  /** Changes the sign-in on the server first, see set_auth in e2e_server.py. */
-  auth?: string
+  /** Not signed in, see end_auth in e2e_server.py. */
+  signedOut?: 'expired' | 'no account'
   /** Opens an overlay or walks to a later step first. */
   prepare?: (page: Page) => Promise<void>
   /** Only the visible part: overlays and full-screen pages. */
   viewport?: boolean
-  signedIn?: boolean
   language?: 'de'
 }
-
-const signIn = (page: Page) =>
-  page.request.post('/api/auth/login', { data: { username: 'demo', password: 'demo-password' } })
 
 const click = (page: Page, name: string) => page.getByRole('button', { name }).first().click()
 
@@ -75,14 +71,12 @@ const shots: Shot[] = [
   { name: 'settings', path: '/settings', ready: 'none connected' },
   { name: 'settings-models', path: '/settings/models', ready: 'Verification model' },
   { name: 'settings-providers', path: '/settings/providers', ready: 'ChatGPT subscription' },
-  { name: 'settings-account-setup', path: '/settings/account', ready: 'One-time code' },
-  { name: 'settings-account', path: '/settings/account', ready: 'Change password', auth: 'account=true', signedIn: true },
+  { name: 'setup', path: '/', ready: 'One-time code', signedOut: 'no account' },
+  { name: 'settings-account', path: '/settings/account', ready: 'Change password' },
   {
     name: 'settings-account-new-key',
     path: '/settings/keys',
     ready: 'For other programs',
-    auth: 'account=true',
-    signedIn: true,
     prepare: async (page) => {
       for (const name of ['life-hub', 'Obsidian']) {
         await click(page, 'New key')
@@ -94,7 +88,7 @@ const shots: Shot[] = [
       }
     },
   },
-  { name: 'sign-in', path: '/', ready: 'Password', auth: 'required=true&account=true' },
+  { name: 'sign-in', path: '/', ready: 'Password', signedOut: 'expired' },
   { name: 'settings-templates', path: '/settings/templates', ready: 'Quick quiz' },
   {
     name: 'lecture',
@@ -115,10 +109,8 @@ const shots: Shot[] = [
     name: 'overlay-sign-in',
     path: '/flashcards/1/study',
     ready: 'Red Planet',
-    auth: 'required=true&account=true',
-    signedIn: true,
     prepare: async (page) => {
-      await page.request.post('/e2e/auth?expire=true')
+      await page.request.post('/e2e/auth')
       await click(page, 'Show answer')
       await page.getByRole('button', { name: /^Good/ }).click()
       await expect(page.getByText('safe on this device')).toBeVisible()
@@ -130,10 +122,8 @@ const shots: Shot[] = [
     name: 'signed-out-bar',
     path: '/flashcards/1/study',
     ready: 'Red Planet',
-    auth: 'required=true&account=true',
-    signedIn: true,
     prepare: async (page) => {
-      await page.request.post('/e2e/auth?expire=true')
+      await page.request.post('/e2e/auth')
       await click(page, 'Show answer')
       await page.getByRole('button', { name: /^Good/ }).click()
       await click(page, 'Later')
@@ -222,10 +212,9 @@ const shots: Shot[] = [
   },
 ]
 
-for (const { name, path, ready, auth, signedIn, prepare, viewport, language } of shots) {
+for (const { name, path, ready, signedOut, prepare, viewport, language } of shots) {
   test(name, async ({ page }) => {
-    if (auth) await page.request.post(`/e2e/auth?${auth}`)
-    if (signedIn) await signIn(page)
+    if (signedOut) await page.request.post(`/e2e/auth?account=${signedOut === 'expired'}`)
     if (language) await page.addInitScript((choice) => localStorage.setItem('scio-language', choice), language)
     await page.goto(path)
     await expect(page.getByText(ready).first()).toBeVisible()

@@ -44,7 +44,6 @@ def test_a_key_is_shown_once_and_only_its_hash_is_stored(scio, owner, caplog):
     assert created["key"] not in caplog.text
 
 
-@pytest.mark.usefixtures("required")
 def test_a_key_reads_what_the_programs_need_and_nothing_else(owner):
     """Every route once, with a valid key: only the list answers."""
     client = program(create(owner)["key"])
@@ -75,7 +74,6 @@ def test_every_listed_route_exists():
     "header", ["Bearer wrong", "bearer wrong", "Bearer", "Bearer ", "BEARER  ", "Bearer a b"]
 )
 def test_a_wrong_or_empty_key_is_refused_even_next_to_a_valid_cookie(owner, header):
-    """Also while signing in is optional: a program must notice at once."""
     answer = owner.get("/api/subjects", headers={"authorization": header})
     assert refusal(answer) == (401, "invalid_key")
     assert owner.get("/api/subjects").status_code == 200
@@ -148,7 +146,6 @@ def test_last_used_is_noted_at_most_once_a_minute(scio, owner):
     assert last_used() > first
 
 
-@pytest.mark.usefixtures("required")
 def test_a_wrong_origin_is_refused_and_none_is_needed_with_a_key(owner):
     key = create(owner)["key"]
     write = {"json": {"title": "x"}}
@@ -157,7 +154,6 @@ def test_a_wrong_origin_is_refused_and_none_is_needed_with_a_key(owner):
     assert refusal(program(key).post("/api/subjects", **write)) == (403, "session_required")
 
 
-@pytest.mark.usefixtures("required")
 def test_without_a_key_a_program_is_told_to_send_one(scio):
     client = TestClient(main.app, base_url=HOST)
     for path in ("/api/subjects", "/api/flashcards/streak", "/openapi.json"):
