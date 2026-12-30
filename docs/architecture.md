@@ -411,7 +411,10 @@ AGENTS.md.
     program writes. `KEY_ROUTES` lists what they reach; everything else answers
     403. When a key comes along, only the key counts and not the cookie. life-hub
     and the Obsidian plugin rely on these answers, so the addresses stay without
-    `v1`, fields are only added, and a test holds on to what both read.
+    `v1`, fields are only added, and a test holds on to what they read. The
+    cards of a deck are readable for assistants that ask questions from them;
+    rating, editing and explaining stay closed, so an assistant cannot change
+    the schedule or cost money.
   - *Races:* a session is only issued, and a password only changed, while the
     password hash that was checked is still the stored one, in one transaction.
     The fixed ID of the user lets one of two setups win.

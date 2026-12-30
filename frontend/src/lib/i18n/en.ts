@@ -263,7 +263,7 @@ export const en: Texts = {
   },
   keys: {
     title: 'API keys',
-    text: 'For other programs, one key each. They can read your subjects, decks, study status and lecture notes, and change nothing.',
+    text: 'For other programs, one key each. They can read your subjects, decks, cards, study status and lecture notes, and change nothing.',
     add: 'New key',
     forWhat: 'For which program?',
     create: 'Create key',

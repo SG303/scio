@@ -8,6 +8,12 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [v0.24.0] - 2026-12-30
 
+### Added
+
+- API keys also read the cards of a deck (`GET /api/flashcards/decks/{id}/cards`), for
+  example for an assistant that quizzes you. This includes keys you already have.
+  Rating, editing, deleting and explaining cards stay closed to keys.
+
 ### Changed
 
 - **Signing in is required.** Without it Scio only shows the sign-in page, or the

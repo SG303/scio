@@ -60,6 +60,28 @@ def test_a_key_reads_what_the_programs_need_and_nothing_else(owner):
     assert client.get("/openapi.json").json()["info"]["version"] == main.VERSION
 
 
+def test_a_key_reads_the_cards_of_a_deck_and_changes_none(owner):
+    owner.post("/api/flashcards/decks", json={"title": "Planets"})
+    card = {"front": "Which planet is red?", "back": "Mars"}
+    assert owner.post("/api/flashcards/decks/1/cards", json=card).status_code == 200
+    client = program(create(owner, "Quiz")["key"])
+
+    [read] = client.get("/api/flashcards/decks/1/cards").json()
+    assert (read["id"], read["front"], read["back"]) == (1, card["front"], card["back"])
+    assert client.get("/api/flashcards/decks/2/cards").status_code == 404
+    for method, path, body in (
+        ("POST", "/api/flashcards/decks/1/cards", card),
+        ("POST", "/api/flashcards/cards/1/review", {"rating": 3}),
+        ("POST", "/api/flashcards/cards/1/explanation", {}),
+        ("POST", "/api/flashcards/cards/1/explanation/ask", {}),
+        ("PUT", "/api/flashcards/cards/1", {"front": "x"}),
+        ("DELETE", "/api/flashcards/cards/1", None),
+        ("GET", "/api/flashcards/decks/1", None),
+    ):
+        assert refusal(client.request(method, path, json=body)) == (403, "session_required"), path
+    assert owner.get("/api/flashcards/decks/1/cards").json() == [read]
+
+
 def refusal_of_key(answer):
     return answer.status_code == 403 and answer.json().get("code") == "session_required"
 
@@ -161,11 +183,13 @@ def test_without_a_key_a_program_is_told_to_send_one(scio):
 
 
 def test_the_answers_keep_what_the_programs_read(owner):
-    """life-hub (src/modules/integrations/scio.ts) and the Obsidian plugin
-    (src/sync.ts). Fields may be added, never removed or renamed."""
+    """life-hub (src/modules/integrations/scio.ts), the Obsidian plugin
+    (src/sync.ts) and an assistant that asks questions from the cards. Fields may
+    be added, never removed or renamed."""
     owner.post("/api/subjects", json={"title": "Astronomy"})
     owner.post("/api/subjects/1/lectures", json={"title": "Moon"})
     owner.post("/api/flashcards/decks", json={"title": "Planets", "subject_id": 1})
+    owner.post("/api/flashcards/decks/1/cards", json={"front": "Red?", "back": "Mars"})
     client = program(create(owner)["key"])
 
     def fields(path):
@@ -184,6 +208,14 @@ def test_the_answers_keep_what_the_programs_read(owner):
         "new_available",
         "subject_id",
         "title",
+    }
+    assert fields("/api/flashcards/decks/1/cards") >= {
+        "back",
+        "deck_id",
+        "front",
+        "id",
+        "next_review_at",
+        "state",
     }
     assert fields("/api/subjects") >= {"id", "title"}
     assert fields("/api/subjects/1/lectures") >= {"id", "subject_id", "updated_at"}

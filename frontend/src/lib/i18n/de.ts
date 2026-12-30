@@ -262,7 +262,7 @@ export const de = {
   },
   keys: {
     title: 'API-Schlüssel',
-    text: 'Für andere Programme, je einer. Sie lesen Fächer, Stapel, Lernstand und Notizen, ändern können sie nichts.',
+    text: 'Für andere Programme, je einer. Sie lesen Fächer, Stapel, Karten, Lernstand und Notizen, ändern können sie nichts.',
     add: 'Neuer Schlüssel',
     forWhat: 'Für welches Programm?',
     create: 'Schlüssel erstellen',

@@ -30,12 +30,14 @@ OPEN_ROUTES = {
 
 OPENAPI = "/openapi.json"
 
-# What an API key may read, by the path in the router: life-hub needs the first
-# three, the Obsidian plugin the lecture notes. Other programs rely on these
-# answers, so fields are only added. A key reaches nothing else.
+# What an API key may read, by the path in the router: life-hub needs the streak,
+# decks and subjects, the Obsidian plugin the lecture notes, an assistant the
+# cards. Other programs rely on these answers, so fields are only added. A key
+# reaches nothing else.
 KEY_ROUTES = {
     "/api/flashcards/streak",
     "/api/flashcards/decks",
+    "/api/flashcards/decks/{deck_id}/cards",
     "/api/subjects",
     "/api/subjects/{subject_id}/lectures",
     "/api/lectures/{lecture_id}",

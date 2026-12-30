@@ -183,6 +183,7 @@ A key can only read, and only this:
 |---------|------|---------|
 | `GET /api/flashcards/streak` | Due cards, daily goal and streak | life-hub |
 | `GET /api/flashcards/decks` | Decks with their numbers | life-hub |
+| `GET /api/flashcards/decks/{id}/cards` | Cards of a deck with question and answer | an assistant that quizzes you |
 | `GET /api/subjects` | Subjects | life-hub, Obsidian plugin |
 | `GET /api/subjects/{id}/lectures`, `GET /api/lectures/{id}` | Lecture notes | Obsidian plugin |
 | `GET /api/lectures/{id}/images/{name}` | Pictures in lecture notes | Obsidian plugin |
