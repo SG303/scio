@@ -27,7 +27,7 @@ export function ConfirmDialog({ open, title, text, action, pending, onConfirm, o
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="break-words leading-snug">{title}</DialogTitle>
+          <DialogTitle className="leading-snug">{title}</DialogTitle>
           <DialogDescription>{text}</DialogDescription>
         </DialogHeader>
         <DialogFooter>

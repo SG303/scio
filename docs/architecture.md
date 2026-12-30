@@ -235,6 +235,8 @@ AGENTS.md.
   everything is in the sidebar; below, the tab bar has four areas and "More"
   (`/more`). `index.css` also makes controls 44 px high on phones and turns
   dialogs into sheets from the bottom, because `components/ui/` is not edited.
+  Any text may break inside a word (`overflow-wrap: anywhere` on `body`), since
+  names can be one long word; fixed words of controls opt out.
 - **Calm pages:** scio follows "Calm" in the app standard: one column, at most one
   large number, no frames and no line per row. A row already gives its short answer
   (`LinkRow`); rows of the settings that open in place have their own address

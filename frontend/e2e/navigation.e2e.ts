@@ -131,10 +131,40 @@ test.describe('on a phone', () => {
       await page.goto(path)
       await expect(page.getByRole('heading').first()).toBeVisible()
       await page.waitForLoadState('networkidle')
-      const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      // Not innerWidth: on a phone it grows with what is too wide
+      const extra = await page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement
+        return scrollWidth - clientWidth
+      })
       expect(extra, path).toBeLessThanOrEqual(0)
     }
   })
+
+  for (const language of ['en', 'de'])
+    test(`page titles beside a button keep their words whole (${language})`, async ({ page }) => {
+      await page.addInitScript((choice) => localStorage.setItem('scio-language', choice), language)
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 700 })
+        for (const path of ['/subjects', '/subjects/1', '/documents', '/flashcards', '/flashcards/1', '/tests',
+          '/settings/models', '/settings/templates']) {
+          await page.goto(path)
+          const title = page.getByRole('heading', { level: 1 })
+          await expect(title).toBeVisible()
+          // The button or the menu of the page
+          await expect(page.getByTestId('page-actions').locator('a, button').first()).toBeInViewport({ ratio: 1 })
+          const broken = await title.evaluate((h1) => {
+            const text = h1.firstChild as Text
+            return [...text.data.matchAll(/[^\s-]+/g)].map((word) => {
+              const range = document.createRange()
+              range.setStart(text, word.index)
+              range.setEnd(text, word.index + word[0].length)
+              return { word: word[0], lines: new Set([...range.getClientRects()].map(({ top }) => top)).size }
+            }).filter(({ lines }) => lines > 1)
+          })
+          expect.soft(broken, `${path} at ${width} px`).toEqual([])
+        }
+      }
+    })
 
   test('toasts leave the bottom navigation free', async ({ page }) => {
     await page.goto('/settings/models')

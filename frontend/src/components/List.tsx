@@ -98,7 +98,7 @@ export function OpenRow({ title, value, to, closeTo, open, children }: OpenRowPr
 
 /** Quiet action without an outline. */
 export const textButtonClass = cn(
-  'inline-flex min-h-11 items-center gap-2 text-left text-muted-foreground underline decoration-1 underline-offset-[0.35em] transition-colors hover:text-foreground',
+  'inline-flex min-h-11 items-center gap-2 [overflow-wrap:normal] text-left text-muted-foreground underline decoration-1 underline-offset-[0.35em] transition-colors hover:text-foreground',
   'disabled:pointer-events-none disabled:opacity-50',
   focusRing
 )
