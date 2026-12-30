@@ -6,6 +6,11 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Long names without spaces, for example of files, no longer make a page or a dialog
+  wider than the phone.
+
 ## [v0.23.0] - 2026-12-30
 
 ### Added

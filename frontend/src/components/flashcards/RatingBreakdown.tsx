@@ -27,7 +27,7 @@ export function RatingBreakdown({ stats, className }: RatingBreakdownProps) {
       <dl className="mt-4 grid grid-cols-4 gap-2" aria-hidden>
         {ratingStyles.map(({ key, fill }) => (
           <div key={key}>
-            <dt className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+            <dt className="flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground">
               <span className={cn('h-2 w-2 rounded-[2px]', fill)} />
               {t.rating[key]}
             </dt>

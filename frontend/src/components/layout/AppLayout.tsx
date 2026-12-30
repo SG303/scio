@@ -127,7 +127,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 to={item.to}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'relative flex h-16 flex-col items-center justify-center gap-1.5 text-[11px] tracking-tighter transition-colors',
+                  'relative flex h-16 flex-col items-center justify-center gap-1.5 whitespace-nowrap text-[11px] tracking-tighter transition-colors',
                   focusRing,
                   active ? 'font-semibold text-foreground' : 'text-muted-foreground'
                 )}

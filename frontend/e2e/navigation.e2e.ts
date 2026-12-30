@@ -131,7 +131,11 @@ test.describe('on a phone', () => {
       await page.goto(path)
       await expect(page.getByRole('heading').first()).toBeVisible()
       await page.waitForLoadState('networkidle')
-      const extra = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+      // Not innerWidth: on a phone it grows with what is too wide
+      const extra = await page.evaluate(() => {
+        const { scrollWidth, clientWidth } = document.documentElement
+        return scrollWidth - clientWidth
+      })
       expect(extra, path).toBeLessThanOrEqual(0)
     }
   })

@@ -131,7 +131,7 @@ export function FlashcardStudy({
                 disabled={isSubmitting}
                 className="flex min-h-[3.9rem] flex-col items-center justify-center gap-1 rounded-lg border border-input text-sm font-semibold transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 nav:text-base"
               >
-                <span className="flex items-center gap-1.5">
+                <span className="flex items-center gap-1.5 whitespace-nowrap">
                   <span className={cn('h-2 w-2 rounded-[2px]', fill)} aria-hidden />
                   {t.rating[key]}
                   <Key>{rating}</Key>
