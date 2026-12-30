@@ -12,6 +12,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 - Long names without spaces, for example of files, no longer make a page or a dialog
   wider than the phone.
+- Page titles no longer break inside a word on a phone: a button without room beside
+  the title moves below it.
 
 ## [v0.23.0] - 2026-12-30
 

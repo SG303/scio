@@ -26,9 +26,17 @@ export function PageHeader({ title, description, actions, back }: PageHeaderProp
           {back.label}
         </Link>
       )}
-      <div className="flex min-h-11 items-center justify-between gap-4">
-        <h1 className="min-w-0 text-[1.75rem] font-semibold leading-tight [overflow-wrap:anywhere]">{title}</h1>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {/* The title takes at least its longest word (break-word, unlike anywhere, counts
+          it); without room for that beside it, the actions move below. */}
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h1 className="min-w-0 flex-[1_1_min-content] text-[1.75rem] font-semibold leading-tight [overflow-wrap:break-word]">
+          {title}
+        </h1>
+        {actions && (
+          <div data-testid="page-actions" className="flex shrink-0 items-center gap-2">
+            {actions}
+          </div>
+        )}
       </div>
       {description && <p className="mt-2 max-w-[65ch] text-muted-foreground">{description}</p>}
     </div>
