@@ -11,6 +11,7 @@ import logging
 import re
 from collections import Counter
 
+from app.errors import UserError
 from app.services.openrouter_client import chat_completion_json
 
 logger = logging.getLogger(__name__)
@@ -57,10 +58,10 @@ def parse_format_response(content: str) -> str:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
-        raise ValueError(f"The AI response was not valid JSON: {e}") from e
+        raise UserError("ai_unreadable", f"The AI response was not valid JSON: {e}") from e
     markdown = data.get("markdown") if isinstance(data, dict) else None
     if not isinstance(markdown, str) or not markdown.strip():
-        raise ValueError("The AI response contained no formatted notes")
+        raise UserError("ai_unreadable", "The AI response contained no formatted notes")
     return markdown.strip() + "\n"
 
 
@@ -76,8 +77,9 @@ async def format_lecture(markdown: str, model_id: str) -> str:
     formatted = parse_format_response(content)
     if image_urls(formatted) != image_urls(markdown):
         logger.warning("Formatting changed the images of the notes; result discarded")
-        raise ValueError(
+        raise UserError(
+            "format_images_changed",
             "The AI changed or dropped images in your notes, so the result was discarded. "
-            "Your notes are unchanged. Try again or pick another model."
+            "Your notes are unchanged. Try again or pick another model.",
         )
     return formatted

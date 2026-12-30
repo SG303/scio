@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app import models
 from app.database import Base
+from app.errors import UserError
 from app.migrations.add_flashcard_explanation import migrate
 from app.routers import flashcards as flashcards_router
 from app.schemas.flashcard import (
@@ -153,13 +154,13 @@ async def test_follow_up_sends_material_explanation_and_chat_but_stores_nothing(
 
 async def test_failed_ai_call_stores_nothing(db, monkeypatch):
     async def failing(*args, **kwargs):
-        raise ValueError('OpenRouter API error (402): {"error": "Insufficient credits"}')
+        raise UserError("openrouter_credit", "OpenRouter API error (402): no credits")
 
     monkeypatch.setattr(card_explainer, "chat_completion_json", failing)
     with pytest.raises(HTTPException) as exc:
         await explain(db)
 
-    assert exc.value.status_code == 502
+    assert (exc.value.status_code, exc.value.code) == (502, "openrouter_credit")
     assert "credit is used up" in exc.value.detail
     assert (await db.get(models.Flashcard, 1)).ai_explanation is None
 

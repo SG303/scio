@@ -5,10 +5,10 @@ creating material inside a subject behaves the same whether it starts from
 the subject page or from the regular create wizards.
 """
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import ApiError
 from app.models import Flashcard, FlashcardDeck, Question, Subject, Test, TestConfig
 
 
@@ -19,7 +19,7 @@ async def ensure_subject_exists(db: AsyncSession, subject_id: int | None) -> Non
         return
     result = await db.execute(select(Subject.id).where(Subject.id == subject_id))
     if result.scalar_one_or_none() is None:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
 
 async def existing_subject_questions(db: AsyncSession, subject_id: int) -> list[str]:

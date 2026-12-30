@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.config import get_settings
+from app.errors import UserError
 from app.models import utc_now
 
 logger = logging.getLogger(__name__)
@@ -148,9 +149,10 @@ async def install() -> None:
     """Install the CLI into the configured home with the official installer."""
     home = _cli_home()
     if home is None:
-        raise ValueError(
+        raise UserError(
+            "claude_install_manual",
             "Automatic installation is only available in the Docker image. "
-            "Install Claude Code on this machine and restart Scio."
+            "Install Claude Code on this machine and restart Scio.",
         )
     os.makedirs(home, exist_ok=True)
     try:
@@ -158,11 +160,13 @@ async def install() -> None:
             ["bash", "-o", "pipefail", "-c", INSTALL_COMMAND], INSTALL_TIMEOUT_SECONDS
         )
     except TimeoutError:
-        raise ValueError("Installing Claude Code timed out. Please try again.")
+        raise UserError(
+            "claude_install_timeout", "Installing Claude Code timed out. Please try again."
+        )
     if code != 0 or cli_path() is None:
         logger.error("Claude Code installation failed: %s %s", out, err)
         detail = (err or out).strip()[-300:]
-        raise ValueError(f"Installing Claude Code failed: {detail}")
+        raise UserError("claude_install_failed", f"Installing Claude Code failed: {detail}")
     logger.info("Claude Code installed into %s", home)
 
 
@@ -199,7 +203,7 @@ async def start_login() -> str:
         await _stop_login()
         path = cli_path()
         if path is None:
-            raise ValueError("Claude Code is not installed yet.")
+            raise UserError("claude_not_installed", "Claude Code is not installed yet.")
 
         proc = await asyncio.create_subprocess_exec(
             path,
@@ -229,7 +233,10 @@ async def start_login() -> str:
                 proc.kill()
             await proc.wait()
             logger.error("Claude sign-in did not print a URL: %s", output)
-            raise ValueError(f"Could not start the Claude sign-in. {output.strip()[-300:]}".strip())
+            raise UserError(
+                "claude_login_failed",
+                f"Could not start the Claude sign-in. {output.strip()[-300:]}".strip(),
+            )
 
         _login = _LoginSession(proc=proc, url=match.group())
         return _login.url
@@ -241,7 +248,9 @@ async def complete_login(code: str) -> None:
     async with _login_lock:
         if not login_pending():
             await _stop_login()
-            raise ValueError("No sign-in in progress. Please start the sign-in again.")
+            raise UserError(
+                "login_not_running", "No sign-in in progress. Please start the sign-in again."
+            )
         proc = _login.proc
         proc.stdin.write(code.strip().encode() + b"\n")
         await proc.stdin.drain()
@@ -250,12 +259,14 @@ async def complete_login(code: str) -> None:
             returncode = await asyncio.wait_for(proc.wait(), 10)
         except TimeoutError:
             await _stop_login()
-            raise ValueError("Claude did not confirm the sign-in in time. Please try again.")
+            raise UserError(
+                "claude_timeout", "Claude did not confirm the sign-in in time. Please try again."
+            )
         _login = None
 
         message = out.decode(errors="replace").strip()
         if returncode != 0:
-            raise ValueError(message or "Sign-in failed. Please try again.")
+            raise UserError("claude_login_failed", message or "Sign-in failed. Please try again.")
 
 
 async def cancel_login() -> None:
@@ -271,7 +282,7 @@ async def logout() -> None:
         return
     code, out, err = await _run([path, "auth", "logout"], STATUS_TIMEOUT_SECONDS)
     if code != 0:
-        raise ValueError(f"Sign-out failed: {(err or out).strip()[-300:]}")
+        raise UserError("logout_failed", f"Sign-out failed: {(err or out).strip()[-300:]}")
 
 
 # Plan usage from the most recent CLI call (in memory; gone after restart)
@@ -332,7 +343,7 @@ async def chat_completion(model_id: str, system_prompt: str, user_prompt: str) -
     """
     path = cli_path()
     if path is None:
-        raise ValueError(NOT_CONNECTED_MESSAGE)
+        raise UserError("claude_not_connected", NOT_CONNECTED_MESSAGE)
 
     args = [
         path,
@@ -358,20 +369,20 @@ async def chat_completion(model_id: str, system_prompt: str, user_prompt: str) -
                 args, GENERATION_TIMEOUT_SECONDS, stdin_data=user_prompt.encode(), cwd=workdir
             )
         except TimeoutError:
-            raise ValueError("Claude did not answer in time. Please try again.")
+            raise UserError("claude_timeout", "Claude did not answer in time. Please try again.")
 
     data, windows = _parse_stream(out)
     _remember_usage(windows)
     if data is None:
         logger.error("Claude CLI returned no result (exit %s): %s %s", code, out, err)
-        raise ValueError(f"Claude CLI failed: {(err or out).strip()[-300:]}")
+        raise UserError("claude_error", f"Claude CLI failed: {(err or out).strip()[-300:]}")
 
     if data.get("is_error") or code != 0:
         message = str(data.get("result") or data.get("subtype") or "unknown error")
         logger.error("Claude CLI error: %s", message)
         if "not logged in" in message.lower() or "/login" in message:
-            raise ValueError(NOT_CONNECTED_MESSAGE)
-        raise ValueError(f"Claude subscription error: {message}")
+            raise UserError("claude_not_connected", NOT_CONNECTED_MESSAGE)
+        raise UserError("claude_error", f"Claude subscription error: {message}")
 
     return data.get("result") or ""
 
@@ -380,7 +391,7 @@ async def refresh_usage() -> dict[str, Any] | None:
     """Send a minimal request so the CLI reports the current plan usage."""
     await chat_completion(USAGE_CHECK_MODEL, "Reply with OK.", "OK")
     if _last_usage is None:
-        raise ValueError("Claude did not report usage data.")
+        raise UserError("claude_no_usage", "Claude did not report usage data.")
     return _last_usage
 
 

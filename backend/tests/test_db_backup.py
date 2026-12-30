@@ -185,6 +185,19 @@ async def test_post_endpoint_failure_returns_500_with_detail(tmp_path, monkeypat
     assert not (tmp_path / "does-not-exist.db").exists()
 
 
+async def test_a_failed_backup_is_reported_until_one_works(tmp_path, source_db, monkeypatch):
+    _stub_settings(monkeypatch, tmp_path / "does-not-exist.db")
+    with pytest.raises(HTTPException) as error:
+        await settings_router.create_backup()
+    assert error.value.code == "backup_failed"
+    failure = (await settings_router.list_backups()).last_failure
+    assert "not found" in failure.reason
+
+    _stub_settings(monkeypatch, source_db)
+    await settings_router.create_backup()
+    assert (await settings_router.list_backups()).last_failure is None
+
+
 # --- (e) BACKUP_DIR: another folder, e.g. on another device ------------------
 
 

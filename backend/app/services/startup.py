@@ -27,6 +27,8 @@ FREE_SPACE_RESERVE = 200 * 1024 * 1024
 
 # Rows in the settings table
 VERSION_KEY = "app_version"
+# The language of devices that have not chosen one, see remember_language
+LANGUAGE_KEY = "default_language"
 # The version whose copy exists but whose first start has not finished yet
 COPIED_FOR_KEY = "update_copy_for"
 
@@ -225,3 +227,22 @@ def remember_version(database_path: str, version: str) -> None:
     except sqlite3.Error:
         # Only means one more copy at the next start
         logger.warning("Could not store the version of the database", exc_info=True)
+
+
+def is_new_installation(database_path: str) -> bool:
+    """Asked before the tables are created."""
+    if not os.path.exists(database_path):
+        return True
+    with closing(_connect(database_path)) as conn:
+        return conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone() is None
+
+
+def remember_language(database_path: str, new_installation: bool) -> None:
+    """Decided once: an installation from before 0.23.0 becomes German on every
+    device, on a new one the browser decides. Each device can choose its own."""
+    try:
+        with closing(_connect(database_path)) as conn, conn:
+            if _read_setting(conn, LANGUAGE_KEY) is None:
+                _write_setting(conn, LANGUAGE_KEY, "" if new_installation else "de")
+    except sqlite3.Error:
+        logger.warning("Could not store the default language", exc_info=True)

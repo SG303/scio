@@ -4,6 +4,7 @@ import math
 import re
 from typing import Any
 
+from app.errors import UserError
 from app.models import Document
 from app.services.exam_objectives import (
     exam_objectives_section,
@@ -469,15 +470,16 @@ def parse_questions_response(content: str, num_choices: int) -> list[dict[str, A
             try:
                 questions = extract_questions_fallback(content, num_choices)
             except Exception:
-                raise ValueError(
-                    f"Failed to parse AI response as JSON: {str(e)}\nResponse: {content[:500]}"
+                raise UserError(
+                    "ai_unreadable",
+                    f"Failed to parse AI response as JSON: {str(e)}\nResponse: {content[:500]}",
                 )
 
     if isinstance(questions, dict):
         # Structured output format: {"questions": [...]}
         questions = questions.get("questions")
     if not isinstance(questions, list):
-        raise ValueError("AI response is not a list of questions")
+        raise UserError("ai_unreadable", "AI response is not a list of questions")
 
     # Validate and normalize questions
     validated_questions = []
@@ -559,7 +561,7 @@ def parse_questions_response(content: str, num_choices: int) -> list[dict[str, A
         )
 
     if not validated_questions:
-        raise ValueError("No valid questions found in AI response")
+        raise UserError("ai_unreadable", "No valid questions found in AI response")
 
     return validated_questions
 
@@ -651,7 +653,7 @@ def extract_questions_fallback(content: str, num_choices: int) -> list[dict[str,
                 )
 
     if not questions:
-        raise ValueError("Could not extract questions from response")
+        raise UserError("ai_unreadable", "Could not extract questions from response")
 
     return questions
 

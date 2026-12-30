@@ -33,6 +33,7 @@ def test_without_an_account_everything_works_as_before(scio):
         "required": False,
         "username": None,
         "other_sessions": 0,
+        "default_language": None,
     }
     assert browser.post("/api/subjects", json={"title": "Astronomy"}).status_code == 200
     # With an account and without signing in, too

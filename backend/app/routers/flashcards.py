@@ -14,13 +14,14 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 import genanki
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.errors import ApiError, api_error
 from app.models import (
     AIModel,
     Document,
@@ -71,7 +72,7 @@ from app.schemas.flashcard import (
     SubjectScoreSeries,
 )
 from app.services.card_explainer import (
-    ai_error_message,
+    ai_error,
     answer_followup,
     explain_card,
     model_context_length,
@@ -273,9 +274,9 @@ async def create_deck(deck_data: FlashcardDeckCreate, db: AsyncSession = Depends
         result = await db.execute(select(AIModel).where(AIModel.id == deck_data.ai_model_id))
         ai_model = result.scalar_one_or_none()
         if not ai_model:
-            raise HTTPException(status_code=404, detail="AI model not found")
+            raise ApiError(404, "model_not_found", "AI model not found")
         if not ai_model.is_enabled:
-            raise HTTPException(status_code=400, detail="AI model is not enabled")
+            raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     # Validate documents if provided
     if deck_data.document_ids:
@@ -285,7 +286,7 @@ async def create_deck(deck_data: FlashcardDeckCreate, db: AsyncSession = Depends
         found_ids = set(row[0] for row in result.fetchall())
         missing_ids = set(deck_data.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     await ensure_subject_exists(db, deck_data.subject_id)
 
@@ -304,7 +305,7 @@ async def get_deck(deck_id: int, db: AsyncSession = Depends(get_db)):
     deck = result.scalar_one_or_none()
 
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     stats = await get_deck_stats(db, deck_id)
 
@@ -340,7 +341,7 @@ async def update_deck(
     deck = result.scalar_one_or_none()
 
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     update_data = deck_data.model_dump(exclude_unset=True)
     if "subject_id" in update_data:
@@ -361,7 +362,7 @@ async def delete_deck(deck_id: int, db: AsyncSession = Depends(get_db)):
     deck = result.scalar_one_or_none()
 
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     await db.delete(deck)
     await db.commit()
@@ -500,7 +501,7 @@ async def export_deck(
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == deck_id))
     deck = result.scalar_one_or_none()
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     result = await db.execute(
         select(Flashcard).where(Flashcard.deck_id == deck_id).order_by(Flashcard.id)
@@ -551,17 +552,17 @@ async def import_cards(
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == deck_id))
     deck = result.scalar_one_or_none()
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     content = await file.read()
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="File must be UTF-8 encoded CSV")
+        raise ApiError(400, "csv_encoding", "File must be UTF-8 encoded CSV")
 
     reader = csv.DictReader(io.StringIO(text))
     if not reader.fieldnames or "front" not in reader.fieldnames or "back" not in reader.fieldnames:
-        raise HTTPException(status_code=400, detail="CSV must have the columns: front, back, state")
+        raise ApiError(400, "csv_columns", "CSV must have the columns: front, back, state")
 
     cards_imported = 0
     rows_skipped = 0
@@ -602,14 +603,14 @@ async def create_and_generate_deck(
     added to that deck instead (same order: read, AI call, one commit).
     """
     if not request.ai_model_id:
-        raise HTTPException(status_code=400, detail="An AI model is required to generate cards")
+        raise ApiError(400, "model_missing", "An AI model is required to generate cards")
 
     result = await db.execute(select(AIModel).where(AIModel.id == request.ai_model_id))
     ai_model = result.scalar_one_or_none()
     if not ai_model:
-        raise HTTPException(status_code=404, detail="AI model not found")
+        raise ApiError(404, "model_not_found", "AI model not found")
     if not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model is not enabled")
+        raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     documents = []
     if request.document_ids:
@@ -618,13 +619,13 @@ async def create_and_generate_deck(
         found_ids = {d.id for d in documents}
         missing_ids = set(request.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     target_deck = None
     if request.deck_id is not None:
         target_deck = await db.get(FlashcardDeck, request.deck_id)
         if target_deck is None:
-            raise HTTPException(status_code=404, detail="Deck not found")
+            raise ApiError(404, "deck_not_found", "Deck not found")
         # An existing deck keeps its own subject
         subject_id = target_deck.subject_id
     else:
@@ -660,12 +661,10 @@ async def create_and_generate_deck(
         )
     except ValueError as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to generate flashcards: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate flashcards: {str(e)}")
     except Exception as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(
-            status_code=500, detail="Failed to generate flashcards. Please try again."
-        )
+        raise ApiError(500, "generation_failed", "Failed to generate flashcards. Please try again.")
 
     # Persist deck + cards in a single commit
     if target_deck is not None:
@@ -712,17 +711,17 @@ async def generate_cards_for_deck(
     deck = result.scalar_one_or_none()
 
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     if not deck.ai_model_id:
-        raise HTTPException(status_code=400, detail="Deck has no AI model configured")
+        raise ApiError(400, "model_missing", "Deck has no AI model configured")
 
     # Get AI model
     result = await db.execute(select(AIModel).where(AIModel.id == deck.ai_model_id))
     ai_model = result.scalar_one_or_none()
 
     if not ai_model or not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model not available")
+        raise ApiError(400, "model_unavailable", "AI model not available")
 
     # Get documents if configured
     documents = []
@@ -734,7 +733,7 @@ async def generate_cards_for_deck(
         found_ids = {d.id for d in documents}
         missing_ids = set(deck.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     # Get existing card fronts to avoid duplicates
     result = await db.execute(select(Flashcard.front).where(Flashcard.deck_id == deck_id))
@@ -755,12 +754,10 @@ async def generate_cards_for_deck(
         )
     except ValueError as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to generate flashcards: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate flashcards: {str(e)}")
     except Exception as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(
-            status_code=500, detail="Failed to generate flashcards. Please try again."
-        )
+        raise ApiError(500, "generation_failed", "Failed to generate flashcards. Please try again.")
 
     # Create flashcard records
     created_cards = []
@@ -797,7 +794,7 @@ async def list_cards(deck_id: int, db: AsyncSession = Depends(get_db)):
     # Verify deck exists
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == deck_id))
     if not result.scalar_one_or_none():
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     result = await db.execute(
         select(Flashcard).where(Flashcard.deck_id == deck_id).order_by(Flashcard.created_at.desc())
@@ -822,7 +819,7 @@ async def create_card(deck_id: int, card_data: FlashcardCreate, db: AsyncSession
     # Verify deck exists
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == deck_id))
     if not result.scalar_one_or_none():
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     card = Flashcard(
         deck_id=deck_id,
@@ -844,7 +841,7 @@ async def update_card(card_id: int, card_data: FlashcardUpdate, db: AsyncSession
     card = result.scalar_one_or_none()
 
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise ApiError(404, "card_not_found", "Card not found")
 
     update_data = card_data.model_dump(exclude_unset=True)
     content_changed = any(getattr(card, key) != value for key, value in update_data.items())
@@ -868,7 +865,7 @@ async def _card_with_material(db: AsyncSession, card_id: int, model_id: str):
     )
     card = result.scalar_one_or_none()
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise ApiError(404, "card_not_found", "Card not found")
 
     deck = card.deck
     documents = []
@@ -893,7 +890,7 @@ async def explain_flashcard(
     result = await db.execute(select(Flashcard).where(Flashcard.id == card_id))
     card = result.scalar_one_or_none()
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise ApiError(404, "card_not_found", "Card not found")
     if card.ai_explanation and not request.regenerate:
         return CardExplanationResponse(
             explanation=card.ai_explanation,
@@ -907,7 +904,7 @@ async def explain_flashcard(
         explanation = await explain_card(model_id, front, back, material, card.deck.language)
     except Exception as e:
         logger.error("Card explanation failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=502, detail=ai_error_message(e))
+        raise api_error(502, ai_error(e), "ai_unreachable")
 
     # Only store it if the card was not edited during the AI call
     await db.refresh(card)
@@ -937,7 +934,7 @@ async def ask_about_flashcard(
         )
     except Exception as e:
         logger.error("Card follow-up failed: %s", e, exc_info=True)
-        raise HTTPException(status_code=502, detail=ai_error_message(e))
+        raise api_error(502, ai_error(e), "ai_unreachable")
 
     return CardFollowUpResponse(answer=answer, material=status)
 
@@ -949,7 +946,7 @@ async def delete_card(card_id: int, db: AsyncSession = Depends(get_db)):
     card = result.scalar_one_or_none()
 
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise ApiError(404, "card_not_found", "Card not found")
 
     await db.delete(card)
     await db.commit()
@@ -974,7 +971,7 @@ async def get_study_cards(
     deck = result.scalar_one_or_none()
 
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     # P4.3: the daily new-card limit is deck-wide — counted over all of
     # today's ratings of this deck (single-deck and mixed sessions alike)
@@ -1032,11 +1029,11 @@ async def _load_mixed_decks(db: AsyncSession, deck_ids: list[int]) -> list[Flash
     """The decks of a mixed session, in the given order; 400/404 if invalid."""
     unique_ids = sorted(set(deck_ids))
     if len(unique_ids) < 2:
-        raise HTTPException(status_code=400, detail="Select at least two decks")
+        raise ApiError(400, "invalid_decks", "Select at least two decks")
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id.in_(unique_ids)))
     decks = sorted(result.scalars().all(), key=lambda d: d.id)
     if len(decks) != len(unique_ids):
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
     return decks
 
 
@@ -1086,7 +1083,7 @@ async def _load_practice_decks(db: AsyncSession, deck_ids: list[int]) -> dict[in
     )
     titles = dict(result.all())
     if len(titles) != len(unique_ids):
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
     return titles
 
 
@@ -1145,13 +1142,11 @@ async def _duplicate_review_response(
 ) -> ReviewResponse:
     """Answer a repeated client_review_id with the card's current state."""
     if existing.card_id != card_id:
-        raise HTTPException(
-            status_code=409, detail="This review id was already used for another card"
-        )
+        raise ApiError(409, "review_id_used", "This review id was already used for another card")
     result = await db.execute(select(Flashcard).where(Flashcard.id == card_id))
     card = result.scalar_one_or_none()
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise ApiError(404, "card_not_found", "Card not found")
     return ReviewResponse(
         card_id=card_id,
         rating=existing.rating,
@@ -1185,7 +1180,7 @@ async def submit_review(
     card = result.scalar_one_or_none()
 
     if not card:
-        raise HTTPException(status_code=404, detail="Card not found")
+        raise ApiError(404, "card_not_found", "Card not found")
 
     # Resolve the session before changing any card state. This avoids orphaned
     # review records when a stale/mismatched session id was supplied.
@@ -1194,14 +1189,14 @@ async def submit_review(
         result = await db.execute(select(StudySession).where(StudySession.id == session_id))
         session = result.scalar_one_or_none()
         if not session:
-            raise HTTPException(status_code=404, detail="Study session not found")
+            raise ApiError(404, "session_not_found", "Study session not found")
         if session.completed_at:
-            raise HTTPException(status_code=400, detail="Study session already completed")
+            raise ApiError(400, "session_completed", "Study session already completed")
         if (session.deck_id is not None and session.deck_id != card.deck_id) or (
             session.deck_ids is not None and card.deck_id not in session.deck_ids
         ):
-            raise HTTPException(
-                status_code=400, detail="Card does not belong to the study session deck"
+            raise ApiError(
+                400, "card_not_in_session", "Card does not belong to the study session deck"
             )
 
     # Store old state for review record
@@ -1297,7 +1292,7 @@ async def start_session(session_data: StudySessionCreate, db: AsyncSession = Dep
     """Start a new study session (one deck, or several decks mixed)."""
     if session_data.deck_ids is not None:
         if session_data.deck_id is not None:
-            raise HTTPException(status_code=400, detail="Give either deck_id or deck_ids")
+            raise ApiError(400, "invalid_decks", "Give either deck_id or deck_ids")
         decks = await _load_mixed_decks(db, session_data.deck_ids)
         session = StudySession(deck_ids=[d.id for d in decks])
         db.add(session)
@@ -1311,7 +1306,7 @@ async def start_session(session_data: StudySessionCreate, db: AsyncSession = Dep
             select(FlashcardDeck).where(FlashcardDeck.id == session_data.deck_id)
         )
         if not result.scalar_one_or_none():
-            raise HTTPException(status_code=404, detail="Deck not found")
+            raise ApiError(404, "deck_not_found", "Deck not found")
 
     session = StudySession(deck_id=session_data.deck_id)
     db.add(session)
@@ -1332,10 +1327,10 @@ async def complete_session(
     session = result.scalar_one_or_none()
 
     if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
+        raise ApiError(404, "session_not_found", "Session not found")
 
     if session.completed_at:
-        raise HTTPException(status_code=400, detail="Session already completed")
+        raise ApiError(400, "session_completed", "Session already completed")
 
     # Reviews carry their session ID. Time-window filtering would attribute a
     # review made in an overlapping session for the same deck to this session.
@@ -1365,7 +1360,7 @@ async def get_session(session_id: int, db: AsyncSession = Depends(get_db)):
     session = result.scalar_one_or_none()
 
     if not session:
-        raise HTTPException(status_code=404, detail="Session not found")
+        raise ApiError(404, "session_not_found", "Session not found")
 
     return StudySessionResponse.model_validate(session)
 
@@ -1393,7 +1388,7 @@ async def get_deck_statistics(deck_id: int, db: AsyncSession = Depends(get_db)):
     """Get statistics for a specific deck."""
     result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == deck_id))
     if not result.scalar_one_or_none():
-        raise HTTPException(status_code=404, detail="Deck not found")
+        raise ApiError(404, "deck_not_found", "Deck not found")
 
     stats = await get_deck_stats(db, deck_id)
     return DeckStats(**stats)
@@ -1416,17 +1411,17 @@ async def create_from_test(
     test = result.scalar_one_or_none()
 
     if not test:
-        raise HTTPException(status_code=404, detail="Test not found")
+        raise ApiError(404, "test_not_found", "Test not found")
 
     if test.status != "completed":
-        raise HTTPException(status_code=400, detail="Test must be completed first")
+        raise ApiError(400, "test_not_completed", "Test must be completed first")
 
     # Get or create deck
     if request.deck_id:
         result = await db.execute(select(FlashcardDeck).where(FlashcardDeck.id == request.deck_id))
         deck = result.scalar_one_or_none()
         if not deck:
-            raise HTTPException(status_code=404, detail="Deck not found")
+            raise ApiError(404, "deck_not_found", "Deck not found")
         # Duplicate protection: a card per source question may only exist
         # once per deck, so re-importing the same test never duplicates cards
         existing_result = await db.execute(
@@ -1464,7 +1459,7 @@ async def create_from_test(
             )
         else:
             detail = "No questions to convert"
-        raise HTTPException(status_code=400, detail=detail)
+        raise ApiError(400, "nothing_to_convert", detail, skipped=cards_skipped)
 
     # Create flashcard records
     created_cards = []

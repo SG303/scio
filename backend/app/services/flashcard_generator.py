@@ -11,6 +11,7 @@ import math
 import re
 from typing import Any
 
+from app.errors import UserError
 from app.models import Document, Question
 from app.services.exam_objectives import (
     exam_objectives_section,
@@ -272,15 +273,16 @@ def parse_flashcards_response(content: str) -> list[dict[str, str]]:
         try:
             flashcards = extract_flashcards_fallback(content)
         except Exception:
-            raise ValueError(
-                f"Failed to parse AI response as JSON: {str(e)}\nResponse: {content[:500]}"
+            raise UserError(
+                "ai_unreadable",
+                f"Failed to parse AI response as JSON: {str(e)}\nResponse: {content[:500]}",
             )
 
     if isinstance(flashcards, dict):
         # Structured output format: {"flashcards": [...]}
         flashcards = flashcards.get("flashcards")
     if not isinstance(flashcards, list):
-        raise ValueError("AI response is not a list of flashcards")
+        raise UserError("ai_unreadable", "AI response is not a list of flashcards")
 
     # Validate and normalize flashcards
     validated = []
@@ -304,7 +306,7 @@ def parse_flashcards_response(content: str) -> list[dict[str, str]]:
             validated.append({"front": front, "back": back})
 
     if not validated:
-        raise ValueError("No valid flashcards found in AI response")
+        raise UserError("ai_unreadable", "No valid flashcards found in AI response")
 
     return validated
 
@@ -328,7 +330,7 @@ def extract_flashcards_fallback(content: str) -> list[dict[str, str]]:
             flashcards.append({"front": front_match.group(1), "back": back_match.group(1)})
 
     if not flashcards:
-        raise ValueError("Could not extract flashcards from response")
+        raise UserError("ai_unreadable", "Could not extract flashcards from response")
 
     return flashcards
 

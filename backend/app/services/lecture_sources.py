@@ -7,10 +7,10 @@ sees text, and the URLs would just be noise.
 
 from dataclasses import dataclass
 
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.errors import ApiError
 from app.models import Lecture
 from app.services.lecture_formatter import IMAGE_RE
 
@@ -33,7 +33,7 @@ async def load_lecture_sources(
     by_id = {lecture.id: lecture for lecture in result.scalars().all()}
     missing = set(lecture_ids) - set(by_id)
     if missing:
-        raise HTTPException(status_code=404, detail=f"Lecture(s) not found: {missing}")
+        raise ApiError(404, "lecture_not_found", f"Lecture(s) not found: {missing}")
     return [
         LectureSource(title=by_id[i].title, content=IMAGE_RE.sub("", by_id[i].content).strip())
         for i in lecture_ids

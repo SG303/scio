@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import async_session
+from app.errors import UserError
 from app.models import Setting
 
 OPENROUTER_KEY_SETTING = "openrouter_api_key"
@@ -72,8 +73,16 @@ async def verify_key(key: str) -> None:
                 headers={"Authorization": f"Bearer {key}"},
             )
     except httpx.HTTPError:
-        raise ValueError("Could not reach OpenRouter to check the key. Please try again.")
+        raise UserError(
+            "openrouter_unreachable",
+            "Could not reach OpenRouter to check the key. Please try again.",
+        )
     if response.status_code in (401, 403):
-        raise ValueError("OpenRouter rejected this API key. Please check it and try again.")
+        raise UserError(
+            "openrouter_key_rejected",
+            "OpenRouter rejected this API key. Please check it and try again.",
+        )
     if response.status_code != 200:
-        raise ValueError(f"OpenRouter key check failed (HTTP {response.status_code}).")
+        raise UserError(
+            "openrouter_error", f"OpenRouter key check failed (HTTP {response.status_code})."
+        )

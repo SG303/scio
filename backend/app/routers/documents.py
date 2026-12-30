@@ -4,12 +4,13 @@ import uuid
 from collections.abc import Collection, Sequence
 
 import aiofiles
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
+from app.errors import ApiError, api_error
 from app.models import AIModel, Document, FlashcardDeck, Subject, TestConfig
 from app.schemas.document import (
     ChapterDetectRequest,
@@ -45,7 +46,7 @@ async def get_document(document_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Document).where(Document.id == document_id))
     document = result.scalar_one_or_none()
     if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise ApiError(404, "document_not_found", "Document not found")
     return document
 
 
@@ -73,17 +74,21 @@ async def upload_document(
     allowed_extensions = {".pdf", ".docx", ".doc", ".txt", ".md"}
     file_ext = os.path.splitext(file.filename)[1].lower()
     if file_ext not in allowed_extensions:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File type not allowed. Allowed types: {', '.join(allowed_extensions)}",
+        raise ApiError(
+            400,
+            "file_type",
+            f"File type not allowed. Allowed types: {', '.join(allowed_extensions)}",
+            types=", ".join(allowed_extensions),
         )
 
     # Read file content and check size
     content = await file.read()
     if len(content) > MAX_FILE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)} MB",
+        raise ApiError(
+            413,
+            "file_too_large",
+            f"File too large. Maximum size is {MAX_FILE_SIZE // (1024 * 1024)} MB",
+            max_mb=MAX_FILE_SIZE // (1024 * 1024),
         )
 
     # Create uploads directory if it doesn't exist
@@ -103,7 +108,7 @@ async def upload_document(
     except Exception as e:
         # Clean up file if parsing fails
         os.remove(file_path)
-        raise HTTPException(status_code=400, detail=f"Failed to parse document: {str(e)}")
+        raise api_error(400, e, "document_unreadable", f"Failed to parse document: {str(e)}")
 
     # Create database record
     db_document = Document(
@@ -128,7 +133,7 @@ async def update_document(
     result = await db.execute(select(Document).where(Document.id == document_id))
     db_document = result.scalar_one_or_none()
     if not db_document:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise ApiError(404, "document_not_found", "Document not found")
 
     update_data = document.model_dump(exclude_unset=True)
     for key, value in update_data.items():
@@ -142,18 +147,17 @@ async def update_document(
 async def _get_splittable_document(db: AsyncSession, document_id: int) -> Document:
     document = await db.get(Document, document_id)
     if document is None:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise ApiError(404, "document_not_found", "Document not found")
     if document.parent_document_id is not None:
-        raise HTTPException(status_code=400, detail="This document is already a chapter.")
+        raise ApiError(400, "document_is_chapter", "This document is already a chapter.")
     has_chapters = (
         await db.execute(
             select(Document.id).where(Document.parent_document_id == document_id).limit(1)
         )
     ).first()
     if has_chapters:
-        raise HTTPException(
-            status_code=409,
-            detail="This document is already split into chapters.",
+        raise ApiError(
+            409, "document_already_split", "This document is already split into chapters."
         )
     return document
 
@@ -175,26 +179,24 @@ async def detect_chapters(
         method, chapters = document_chapters.detect_chapters(source)
     else:
         if not ai_available:
-            raise HTTPException(
-                status_code=400, detail="AI chapter detection works for PDF files only."
+            raise ApiError(
+                400, "chapters_pdf_only", "AI chapter detection works for PDF files only."
             )
         ai_model = await db.get(AIModel, request.ai_model_id)
         if ai_model is None or not ai_model.is_enabled:
-            raise HTTPException(status_code=400, detail="AI model not available")
+            raise ApiError(400, "model_unavailable", "AI model not available")
         try:
             chapters = await document_chapters.detect_chapters_with_ai(
                 source.units, ai_model.openrouter_id
             )
         except ValueError as e:
             logger.error("Chapter detection failed for document %s: %s", document_id, e)
-            raise HTTPException(status_code=500, detail=str(e))
+            raise api_error(500, e, "chapters_failed")
         except Exception as e:
             logger.error(
                 "Chapter detection failed for document %s: %s", document_id, e, exc_info=True
             )
-            raise HTTPException(
-                status_code=500, detail="Chapter detection failed. Please try again."
-            )
+            raise ApiError(500, "chapters_failed", "Chapter detection failed. Please try again.")
         method = "ai"
 
     return ChapterProposal(
@@ -222,16 +224,21 @@ async def split_into_chapters(
     chapters = []
     for item in request.chapters:
         if item.start > item.end or item.end > unit_count:
-            raise HTTPException(
-                status_code=400,
-                detail=f'"{item.title}": the range {item.start}–{item.end} is outside '
+            raise ApiError(
+                400,
+                "chapter_range",
+                f'"{item.title}": the range {item.start}–{item.end} is outside '
                 f"the document (1–{unit_count}).",
+                title=item.title,
+                max=unit_count,
             )
         text = document_chapters.chapter_text(source, item.start, item.end)
         if not text:
-            raise HTTPException(
-                status_code=400,
-                detail=f'"{item.title}" contains no text (scanned pages cannot be read).',
+            raise ApiError(
+                400,
+                "chapter_empty",
+                f'"{item.title}" contains no text (scanned pages cannot be read).',
+                title=item.title,
             )
         chapters.append(
             Document(
@@ -257,7 +264,7 @@ async def delete_document(document_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Document).where(Document.id == document_id))
     db_document = result.scalar_one_or_none()
     if not db_document:
-        raise HTTPException(status_code=404, detail="Document not found")
+        raise ApiError(404, "document_not_found", "Document not found")
 
     chapter_ids = (
         (await db.execute(select(Document.id).where(Document.parent_document_id == document_id)))

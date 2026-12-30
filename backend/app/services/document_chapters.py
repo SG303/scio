@@ -20,6 +20,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
+from app.errors import UserError
 from app.services.openrouter_client import chat_completion_json
 
 logger = logging.getLogger(__name__)
@@ -255,7 +256,7 @@ def parse_ai_response(content: str, page_count: int) -> list[Chapter]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
-        raise ValueError(f"The AI response was not valid JSON: {e}") from e
+        raise UserError("ai_unreadable", f"The AI response was not valid JSON: {e}") from e
 
     items = data.get("chapters") if isinstance(data, dict) else None
     chapters = []
@@ -327,7 +328,7 @@ async def detect_chapters_with_ai(pages: list[str], model_id: str) -> list[Chapt
     )
     chapters = locate_chapters(parse_ai_response(content, len(pages)), pages)
     if not chapters:
-        raise ValueError("The AI could not find any chapters in this document.")
+        raise UserError("no_chapters_found", "The AI could not find any chapters in this document.")
     return chapters
 
 
