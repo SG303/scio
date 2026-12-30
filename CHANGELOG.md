@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.23.0] - 2026-12-30
+
 ### Added
 
 - Scio speaks German and English, including the messages of the server. Choose the
