@@ -1,9 +1,10 @@
 """AI provider connections: OpenRouter API key, Claude and ChatGPT subscriptions."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.errors import api_error
 from app.routers.ai_models import seed_chatgpt_models, seed_subscription_models
 from app.schemas.providers import (
     ChatGPTLoginComplete,
@@ -41,7 +42,7 @@ async def set_openrouter_key(payload: OpenRouterKeyUpdate, db: AsyncSession = De
     try:
         await openrouter_key.verify_key(key)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     await openrouter_key.store_key(db, key)
     return await _openrouter_status(db)
 
@@ -63,7 +64,7 @@ async def install_claude():
     try:
         await claude_cli.install()
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     return await claude_cli.get_status()
 
 
@@ -72,7 +73,7 @@ async def start_claude_login():
     try:
         url = await claude_cli.start_login()
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     return ClaudeLoginStart(url=url)
 
 
@@ -82,7 +83,7 @@ async def complete_claude_login(payload: ClaudeLoginComplete, db: AsyncSession =
     try:
         await claude_cli.complete_login(payload.code)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     await seed_subscription_models(db)
     return await claude_cli.get_status()
 
@@ -99,7 +100,7 @@ async def refresh_claude_usage():
     try:
         await claude_cli.refresh_usage()
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     return await claude_cli.get_status()
 
 
@@ -108,7 +109,7 @@ async def logout_claude():
     try:
         await claude_cli.logout()
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     return await claude_cli.get_status()
 
 
@@ -128,7 +129,7 @@ async def complete_chatgpt_login(payload: ChatGPTLoginComplete, db: AsyncSession
     try:
         await chatgpt_plan.complete_login(payload.callback_url)
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     await seed_chatgpt_models(db)
     return chatgpt_plan.get_status()
 
@@ -144,5 +145,5 @@ async def logout_chatgpt():
     try:
         await chatgpt_plan.logout()
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise api_error(400, e, "provider_failed")
     return chatgpt_plan.get_status()

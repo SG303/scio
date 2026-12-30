@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import { Bot, Plus, Trash2, Loader2, Info } from 'lucide-react'
+import { Bot, Plus, Trash2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,15 +8,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { QueryState } from '@/components/QueryState'
-import { PageHeader, SectionHeader } from '@/components/PageHeader'
+import { PageHeader } from '@/components/PageHeader'
 import { EmptyState } from '@/components/EmptyState'
-import { SectionTabs, settingsTabs } from '@/components/SectionTabs'
-import { List, ListRow, RowActions } from '@/components/List'
+import { List, ListRow, RowActions, RowText } from '@/components/List'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { modelsApi, settingsApi } from '@/services/api'
 import { cn, formatContextLength, formatPricePerMillion, subscriptionPlan } from '@/lib/utils'
 import { queryKeys } from '@/lib/constants'
+import { t } from '@/lib/i18n'
 import { toast } from '@/components/Toaster'
-import type { AppSettings } from '@/types'
+import type { AIModel, AppSettings } from '@/types'
 
 /** Token-based on/off switch (no extra dependency). */
 function Switch({
@@ -59,6 +59,7 @@ function Switch({
 export default function ModelsSettings() {
   const queryClient = useQueryClient()
   const [isAddOpen, setIsAddOpen] = useState(false)
+  const [deleting, setDeleting] = useState<AIModel | null>(null)
   const [formData, setFormData] = useState({
     name: '',
     openrouter_id: '',
@@ -83,7 +84,7 @@ export default function ModelsSettings() {
       setFormData({ name: '', openrouter_id: '', description: '' })
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to add model')
+      toast.error(err instanceof Error ? err.message : t.models.addFailed)
     },
   })
 
@@ -94,7 +95,7 @@ export default function ModelsSettings() {
       queryClient.invalidateQueries({ queryKey: queryKeys.models })
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to update model')
+      toast.error(err instanceof Error ? err.message : t.models.updateFailed)
     },
   })
 
@@ -102,9 +103,10 @@ export default function ModelsSettings() {
     mutationFn: modelsApi.delete,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.models })
+      setDeleting(null)
     },
     onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete model')
+      toast.error(err instanceof Error ? err.message : t.models.deleteFailed)
     },
   })
 
@@ -112,12 +114,12 @@ export default function ModelsSettings() {
     mutationFn: (data: Partial<AppSettings>) => settingsApi.update(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.settings })
-      toast.success('Settings saved.')
+      toast.success(t.models.saved)
     },
     onError: () => {
       // Revert the select to the last saved value
       queryClient.invalidateQueries({ queryKey: queryKeys.settings })
-      toast.error('Could not save the settings. Please try again.')
+      toast.error(t.models.saveFailed)
     },
   })
 
@@ -135,84 +137,103 @@ export default function ModelsSettings() {
     return <QueryState loading={isLoading} error={error} onRetry={refetch} />
   }
 
-  return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <SectionTabs tabs={settingsTabs} label="Settings section" />
+  /** Everything about a model in one quiet block. */
+  const details = (model: AIModel) => {
+    const plan = subscriptionPlan(model.openrouter_id)
+    return (
+      <>
+        {model.description && <span className="block">{model.description}</span>}
+        <span className="block [overflow-wrap:anywhere]">
+          {model.openrouter_id}
+          {model.context_length && <>, {t.models.context(formatContextLength(model.context_length))}</>}
+        </span>
+        {model.pricing && !plan && (
+          <span className="block">
+            {t.models.price(
+              formatPricePerMillion(model.pricing.prompt),
+              formatPricePerMillion(model.pricing.completion)
+            )}
+          </span>
+        )}
+        {plan ? (
+          <span className="block">{t.models.inPlan(plan)}</span>
+        ) : (
+          !model.pricing && !model.context_length && <span className="block">{t.models.noPrice}</span>
+        )}
+      </>
+    )
+  }
 
+  return (
+    <div>
       <PageHeader
-        title="AI Models"
-        description="Configure which AI models are available for test generation."
+        back={{ to: '/settings', label: t.nav.settings }}
+        title={t.models.title}
+        description={t.models.intro}
         actions={
           <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
             <DialogTrigger asChild>
-              <Button>
-                <Plus className="h-4 w-4 mr-2" />
-                Add Model
+              <Button variant="outline">
+                <Plus className="mr-2 h-4 w-4" />
+                {t.models.add}
               </Button>
             </DialogTrigger>
             <DialogContent>
               <form onSubmit={handleSubmit}>
                 <DialogHeader>
-                  <DialogTitle>Add AI Model</DialogTitle>
-                  <DialogDescription>
-                    Add a model from OpenRouter or your Claude or ChatGPT subscription
-                  </DialogDescription>
+                  <DialogTitle>{t.models.addTitle}</DialogTitle>
+                  <DialogDescription>{t.models.addText}</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-4">
                   <div className="space-y-2">
-                    <Label htmlFor="name">Display Name</Label>
+                    <Label htmlFor="name">{t.models.name}</Label>
                     <Input
                       id="name"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      placeholder="e.g., GPT-4 Turbo"
+                      placeholder={t.models.namePlaceholder}
                       required
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="openrouter_id">Model ID</Label>
+                    <Label htmlFor="openrouter_id">{t.models.id}</Label>
                     <Input
                       id="openrouter_id"
                       value={formData.openrouter_id}
                       onChange={(e) => setFormData({ ...formData, openrouter_id: e.target.value })}
-                      placeholder="e.g., openai/gpt-4-turbo"
+                      placeholder={t.models.idPlaceholder}
                       required
                     />
-                    <p className="text-xs text-muted-foreground">
-                      Find model IDs at{' '}
+                    <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {t.models.idHelpBefore}{' '}
                       <a
                         href="https://openrouter.ai/models"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-brand underline underline-offset-4"
+                        className="underline underline-offset-4"
                       >
                         openrouter.ai/models
                       </a>
-                      . For your Claude subscription use claude-subscription/opus,
-                      claude-subscription/sonnet or claude-subscription/haiku; for your ChatGPT
-                      subscription use chatgpt-subscription/ followed by the model name, e.g.
-                      chatgpt-subscription/gpt-6.1-sol.
+                      {t.models.idHelpAfter}
                     </p>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="description">Description (optional)</Label>
+                    <Label htmlFor="description">{t.optional(t.models.description)}</Label>
                     <Input
                       id="description"
                       value={formData.description}
                       onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                      placeholder="Brief description of the model"
+                      placeholder={t.models.descriptionPlaceholder}
                     />
                   </div>
                 </div>
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setIsAddOpen(false)}>
-                    Cancel
+                    {t.cancel}
                   </Button>
                   <Button type="submit" disabled={createMutation.isPending}>
-                    {createMutation.isPending && (
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    )}
-                    Add Model
+                    {createMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    {t.models.add}
                   </Button>
                 </DialogFooter>
               </form>
@@ -221,168 +242,101 @@ export default function ModelsSettings() {
         }
       />
 
-      {/* Info note */}
-      <div className="flex items-start gap-3 rounded-lg border bg-muted/40 px-4 py-3">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">
-          Models run through OpenRouter or your Claude or ChatGPT subscription. Connect them under{' '}
-          <Link to="/settings/providers" className="font-medium text-brand underline underline-offset-4">
-            AI providers
-          </Link>
-          . Models marked as disabled won't appear in the test creation form.
-        </p>
-      </div>
-
-      {/* Models List */}
-      <section className="space-y-3">
-        <SectionHeader
-          title="Available models"
-          meta={`${models.filter((m) => m.is_enabled).length} of ${models.length} enabled`}
-        />
-        {models.length === 0 ? (
-          <EmptyState
-            icon={Bot}
-            title="No models configured"
-            description="Add your first model to get started."
-          />
-        ) : (
+      {models.length === 0 ? (
+        <EmptyState icon={Bot} title={t.models.none} description={t.models.noneText} className="mt-6" />
+      ) : (
+        <section className="mt-8">
+          <p className="mb-2 text-muted-foreground">
+            {t.models.enabled(models.filter((m) => m.is_enabled).length, models.length)}
+          </p>
           <List>
             {models.map((model) => (
-              <ListRow key={model.id} className="items-start">
-                <div className="flex h-9 shrink-0 items-center">
+              <ListRow key={model.id} className="items-start py-3">
+                <div className="flex h-6 shrink-0 items-center">
                   <Switch
                     checked={model.is_enabled}
                     onChange={() => toggleEnabled(model.id, model.is_enabled)}
                     disabled={updateMutation.isPending}
-                    label={`${model.is_enabled ? 'Disable' : 'Enable'} ${model.name}`}
+                    label={model.is_enabled ? t.models.turnOff(model.name) : t.models.turnOn(model.name)}
                   />
                 </div>
-                <div className={cn('min-w-0 flex-1 transition-opacity', !model.is_enabled && 'opacity-60')}>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <h3 className="text-sm font-medium">{model.name}</h3>
-                    {model.context_length && (
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                        {formatContextLength(model.context_length)} context
-                      </span>
-                    )}
-                  </div>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {model.openrouter_id}
-                  </p>
-                  {model.description && (
-                    <p className="mt-1 text-sm text-muted-foreground">{model.description}</p>
-                  )}
-                  {model.pricing && (
-                    <p className="mt-1.5 flex flex-wrap gap-x-3 text-xs tabular-nums text-muted-foreground">
-                      <span>
-                        Input <span className="font-medium text-foreground">{formatPricePerMillion(model.pricing.prompt)}</span>/1M
-                      </span>
-                      <span>
-                        Output <span className="font-medium text-foreground">{formatPricePerMillion(model.pricing.completion)}</span>/1M
-                      </span>
-                    </p>
-                  )}
-                  {subscriptionPlan(model.openrouter_id) ? (
-                    <p className="mt-1.5 text-xs text-muted-foreground">
-                      Included in your {subscriptionPlan(model.openrouter_id)} plan, counts toward its usage limits
-                    </p>
-                  ) : (
-                    !model.pricing && !model.context_length && (
-                      <p className="mt-1.5 text-xs italic text-muted-foreground">
-                        Pricing info unavailable from OpenRouter
-                      </p>
-                    )
-                  )}
-                </div>
-                <RowActions label={`Actions for ${model.name}`} disabled={deleteMutation.isPending}>
+                <RowText title={model.name} details={details(model)} />
+                <RowActions label={t.moreFor(model.name)} disabled={deleteMutation.isPending}>
                   <DropdownMenuItem
                     className="text-destructive focus:text-destructive"
-                    onClick={() => {
-                      if (confirm('Are you sure you want to delete this model?')) {
-                        deleteMutation.mutate(model.id)
-                      }
-                    }}
+                    onClick={() => setDeleting(model)}
                   >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete
+                    <Trash2 className="mr-2 h-4 w-4" />
+                    {t.delete}
                   </DropdownMenuItem>
                 </RowActions>
               </ListRow>
             ))}
           </List>
-        )}
-      </section>
+        </section>
+      )}
 
-      {/* Generation Settings */}
-      <section className="space-y-3">
-        <SectionHeader title="Generation settings" />
-        <div className="space-y-6 rounded-xl border bg-card p-5 sm:p-6">
-          <div>
-            <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-              The default model is used wherever no model is chosen: finishing lecture notes
-              and as the starting choice in the creation wizards. A subject can override it.
-            </p>
-            <div className="max-w-md space-y-2">
-              <Label htmlFor="default-model">Default model</Label>
-              <Select
-                value={settings?.default_ai_model_id ? String(settings.default_ai_model_id) : 'none'}
-                onValueChange={(value) =>
-                  settingsMutation.mutate({ default_ai_model_id: value === 'none' ? null : Number(value) })
-                }
-                disabled={settingsMutation.isPending}
-              >
-                <SelectTrigger id="default-model">
-                  <SelectValue placeholder="No default" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No default (ask each time)</SelectItem>
-                  {models
-                    .filter((m) => m.is_enabled || m.id === settings?.default_ai_model_id)
-                    .map((model) => (
-                      <SelectItem key={model.id} value={String(model.id)}>
-                        {model.name}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <p className="mb-4 max-w-2xl text-sm text-muted-foreground">
-            The verification model double-checks each generated question after you
-            finish a test. A cheap, fast model is usually the best choice here.
-          </p>
-          <div className="flex max-w-md items-end gap-3">
-            <div className="flex-1 space-y-2">
-              <Label htmlFor="verification-model">Verification model</Label>
-              <Select
-                value={settings?.verification_model ?? ''}
-                onValueChange={(value) => settingsMutation.mutate({ verification_model: value })}
-                disabled={settingsMutation.isPending}
-              >
-                <SelectTrigger id="verification-model">
-                  <SelectValue placeholder="Select a model" />
-                </SelectTrigger>
-                <SelectContent>
-                  {settings?.verification_model &&
-                    !models.some((m) => m.openrouter_id === settings.verification_model) && (
-                      <SelectItem value={settings.verification_model}>
-                        {settings.verification_model}
-                      </SelectItem>
-                    )}
-                  {models.map((model) => (
-                    <SelectItem key={model.openrouter_id} value={model.openrouter_id}>
-                      {model.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            {settingsMutation.isPending && (
-              <Loader2 className="mb-3 h-4 w-4 animate-spin text-muted-foreground" />
-            )}
-          </div>
+      <div className="mt-10 max-w-md space-y-8">
+        <div className="space-y-2">
+          <Label htmlFor="default-model">{t.models.defaultModel}</Label>
+          <Select
+            value={settings?.default_ai_model_id ? String(settings.default_ai_model_id) : 'none'}
+            onValueChange={(value) =>
+              settingsMutation.mutate({ default_ai_model_id: value === 'none' ? null : Number(value) })
+            }
+            disabled={settingsMutation.isPending}
+          >
+            <SelectTrigger id="default-model">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">{t.models.noDefault}</SelectItem>
+              {models
+                .filter((m) => m.is_enabled || m.id === settings?.default_ai_model_id)
+                .map((model) => (
+                  <SelectItem key={model.id} value={String(model.id)}>
+                    {model.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[13px] text-muted-foreground">{t.models.defaultText}</p>
         </div>
-      </section>
+        <div className="space-y-2">
+          <Label htmlFor="verification-model">{t.models.verification}</Label>
+          <Select
+            value={settings?.verification_model ?? ''}
+            onValueChange={(value) => settingsMutation.mutate({ verification_model: value })}
+            disabled={settingsMutation.isPending}
+          >
+            <SelectTrigger id="verification-model">
+              <SelectValue placeholder={t.models.pick} />
+            </SelectTrigger>
+            <SelectContent>
+              {settings?.verification_model &&
+                !models.some((m) => m.openrouter_id === settings.verification_model) && (
+                  <SelectItem value={settings.verification_model}>{settings.verification_model}</SelectItem>
+                )}
+              {models.map((model) => (
+                <SelectItem key={model.openrouter_id} value={model.openrouter_id}>
+                  {model.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[13px] text-muted-foreground">{t.models.verificationText}</p>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title={t.models.deleteTitle(deleting?.name ?? '')}
+        text={t.models.deleteText}
+        action={t.delete}
+        pending={deleteMutation.isPending}
+        onConfirm={() => deleting && deleteMutation.mutate(deleting.id)}
+        onClose={() => setDeleting(null)}
+      />
     </div>
   )
 }

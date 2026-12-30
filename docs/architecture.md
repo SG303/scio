@@ -184,7 +184,10 @@ AGENTS.md.
   single-deck sessions, mixed sessions and offline replays share one limit
   per deck. The per-session counter `new_cards_reviewed_today` is still
   written but no longer read. Resume matches only a session with exactly the
-  same deck set. The stored study list has the key `mixed:<sorted ids>`.
+  same deck set. The stored study list has the key `mixed:<sorted ids>`. "Study" on
+  the start page and in a subject is such a session over every deck with something
+  due (`studyTargetOf`, at most 50). Without a connection it works only if exactly
+  this mix was loaded before, otherwise it leads to the deck list.
 - **PWA (P6.4):** manifest and service worker via `vite-plugin-pwa`
   (autoUpdate). `/api/**` is never in the service worker cache
   (`navigateFallbackDenylist`): the API needs the server, offline API calls
@@ -230,14 +233,33 @@ AGENTS.md.
   the colour of Scio is `brand`. Colours use `light-dark()`; `data-theme` on
   `<html>` pins a theme, no attribute follows the system. From 900 px (`nav:`)
   everything is in the sidebar; below, the tab bar has four areas and "More"
-  (`/more`).
+  (`/more`). `index.css` also makes controls 44 px high on phones and turns
+  dialogs into sheets from the bottom, because `components/ui/` is not edited.
+- **Calm pages:** scio follows "Calm" in the app standard: one column, at most one
+  large number, no frames and no line per row. A row already gives its short answer
+  (`LinkRow`); rows of the settings that open in place have their own address
+  (`OpenRow`, `/settings/<name>`). Rare actions are in the opened entry, not in every
+  row. Studying, practising and taking a test hide the navigation.
+- **Languages (`src/lib/i18n/`):** `t` holds the texts of the current language and
+  is a live binding, so helpers outside of components can use it, too. In exchange,
+  changing the language renders the whole page again (`main.tsx`), so no text may be
+  kept in a state, a memo or a `React.memo` component. The page is never built anew:
+  that lost the last words of an open note and everything typed into a form. Only
+  the menus inside the note editor stay in the old language until a note is opened
+  again. The choice is in `localStorage`. Without one the server decides (`default_language` in
+  `/api/auth/session`): `startup.remember_language` stores `de` once for
+  installations from before 0.23.0 and nothing for new ones, where the browser
+  decides. Only the very first visit of a device waits for that answer (at most
+  1.5 s); a later answer counts from the next start on. Server errors carry `code` and `params`; English shows the message of the
+  server, German the text for the code, and an unknown code keeps the original (e.g.
+  what an AI provider answered). The language of generated cards is a separate
+  setting and is stored in English, because it goes into the prompt.
 - **After an update** the service worker removes the files of the old version. A
   page that is still open goes on, but parts it has not loaded yet (the note
   editor) are gone: `vite:preloadError` in `main.tsx` then loads the page again.
-- **Menu and subjects (round 5):** four main areas (Dashboard, Subjects,
-  Flashcards, Tests), a "New" menu and the settings (`/settings`, tabs AI models |
-  AI providers | Test templates). Documents are global and are also a tab under
-  Subjects; a subject only remembers default documents (preselection, never
+- **Menu and subjects (round 5):** four main areas (start page, Subjects,
+  Flashcards, Tests), a "New" menu on the start page and the settings. Documents are
+  global; a subject only remembers default documents (preselection, never
   exclusive). Tests and decks are optionally assigned to a subject
   (`subject_id`) in the normal wizards, later via "Assign subject". With
   `subject_id`, `create-and-generate` deduplicates against the subject's
@@ -415,5 +437,6 @@ AGENTS.md.
   (`public/theme.js`) and fonts are never embedded as data URLs
   (`vite.config.ts`). Styles may be inline, because the note editor and the
   charts set them. Pictures of other websites in lecture notes are listed as
-  links above the text (`lib/foreignImages.ts`). `/docs` is off, because it
+  links above the text (`lib/foreignImages.ts`); the editor shows a quiet frame for
+  them and does not ask for them (`proxyDomURL`), the note keeps the address. `/docs` is off, because it
   loads scripts from another host; `DEBUG=true` brings it back for development.

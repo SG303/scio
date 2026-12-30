@@ -19,10 +19,10 @@ test('menus and dialogs work with the keyboard and give the focus back', async (
   await expect(page).toHaveURL('/flashcards/create')
 
   await page.goto('/subjects')
-  const newSubject = page.getByRole('button', { name: 'New Subject' })
+  const newSubject = page.getByRole('button', { name: 'New subject' })
   await newSubject.click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByLabel('Subject Name')).toBeFocused()
+  await expect(dialog.getByLabel('Subject name')).toBeFocused()
   // Tab stays inside the dialog
   for (let i = 0; i < 6; i++) {
     await page.keyboard.press('Tab')
@@ -41,7 +41,7 @@ test('the theme follows the system until it is switched, and is remembered', asy
     page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name })
 
   await page.emulateMedia({ colorScheme: 'dark' })
-  await page.goto('/')
+  await page.goto('/settings/appearance')
   await expect(body).toHaveCSS('background-color', dark)
   await expect(choice('System')).toHaveAttribute('aria-pressed', 'true')
 
@@ -61,17 +61,21 @@ test('the theme follows the system until it is switched, and is remembered', asy
 
 test('main areas, dashboard numbers and unknown addresses', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByText('Longest: 6 days')).toBeVisible()
+  await expect(page.getByRole('main')).toContainText('5due')
+  await expect(page.getByRole('progressbar', { name: 'Daily goal' })).toBeVisible()
   await expect(page.getByRole('link', { name: /Basic Astronomy/ })).toContainText('3 due')
+  await expect(page.getByRole('link', { name: /Recent tests/ })).toContainText('Planets check, 67%')
+  await page.getByRole('link', { name: /Looking back/ }).click()
+  await expect(page.getByText('Longest streak6 days')).toBeVisible()
 
   const nav = page.getByRole('navigation', { name: 'Main' })
   for (const [area, heading] of [
     ['Subjects', 'Subjects'],
-    ['Flashcards', 'Flashcard Decks'],
+    ['Flashcards', 'Flashcards'],
     ['Tests', 'Tests'],
     ['Documents', 'Documents'],
     ['Statistics', 'Statistics'],
-    ['Settings', 'AI Models'],
+    ['Settings', 'Settings'],
     ['Dashboard', 'Dashboard'],
   ]) {
     await nav.getByRole('link', { name: area }).click()
@@ -92,7 +96,7 @@ test.describe('on a phone', () => {
   test('dialog buttons have a gap', async ({ page }) => {
     await page.goto('/tests')
     await rowAction(page, 'Planets check', 'Delete')
-    const dialog = page.getByRole('dialog', { name: 'Delete Test' })
+    const dialog = page.getByRole('dialog', { name: 'Delete “Planets check”?' })
     await expect(dialog).toHaveCSS('opacity', '1')
     const [first, second] = [
       await box(dialog.getByRole('button', { name: 'Delete' })),
@@ -108,7 +112,7 @@ test.describe('on a phone', () => {
     for (const [area, heading] of [
       ['Documents', 'Documents'],
       ['Statistics', 'Statistics'],
-      ['Settings', 'AI Models'],
+      ['Settings', 'Settings'],
     ]) {
       await nav.getByRole('link', { name: 'More' }).click()
       await expect(nav.getByRole('link', { name: 'More' })).toHaveAttribute('aria-current', 'page')
@@ -117,11 +121,13 @@ test.describe('on a phone', () => {
     }
   })
 
-  test('no page is wider than a small phone', async ({ page }) => {
+  for (const language of ['en', 'de'])
+    test(`no page is wider than a small phone (${language})`, async ({ page }) => {
+    await page.addInitScript((choice) => localStorage.setItem('scio-language', choice), language)
     await page.setViewportSize({ width: 320, height: 700 })
     for (const path of ['/', '/more', '/subjects', '/subjects/1', '/documents', '/flashcards', '/flashcards/1',
-      '/tests', '/results/1', '/stats', '/create', '/flashcards/create', '/settings', '/settings/providers',
-      '/settings/templates']) {
+      '/tests', '/test/2', '/results/1', '/stats', '/create', '/flashcards/create', '/settings', '/settings/models', '/settings/providers',
+      '/settings/templates', '/settings/account', '/settings/backup', '/flashcards/1/study']) {
       await page.goto(path)
       await expect(page.getByRole('heading').first()).toBeVisible()
       await page.waitForLoadState('networkidle')
@@ -131,7 +137,7 @@ test.describe('on a phone', () => {
   })
 
   test('toasts leave the bottom navigation free', async ({ page }) => {
-    await page.goto('/settings')
+    await page.goto('/settings/models')
     await choose(page, page.getByLabel('Default model'), 'Gamma')
     await expect(toast(page)).toHaveText('Settings saved.')
     const message = await box(toast(page))

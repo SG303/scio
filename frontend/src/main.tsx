@@ -5,6 +5,7 @@ import App from './App'
 import { Toaster } from '@/components/Toaster'
 import { ThemeProvider } from '@/lib/theme'
 import { LectureEditorProvider } from '@/lib/lectureEditor'
+import { isLanguageChosen, keepLanguage, useLanguage } from '@/lib/i18n'
 import { gate } from '@/lib/session'
 import { isSignedOut } from '@/services/api'
 import './index.css'
@@ -42,20 +43,43 @@ const queryClient = new QueryClient({
   },
 })
 
-// Not awaited: without a connection Scio must open at once
-void gate.check()
+/**
+ * Renders everything again when the language changes, because the texts are read
+ * while rendering. Never with a `key`: building the page anew would lose what is
+ * typed, an open note or a study session.
+ */
+function Scio() {
+  useLanguage()
+  return (
+    <>
+      <App />
+      {/* P3.1: global toast notifications for failed backend calls */}
+      <Toaster />
+    </>
+  )
+}
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <LectureEditorProvider>
-          <App />
-        </LectureEditorProvider>
-        {/* P3.1: global toast notifications for failed backend calls */}
-        <Toaster />
-      </QueryClientProvider>
-    </ThemeProvider>
-  </React.StrictMode>,
-)
+function render() {
+  keepLanguage()
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <ThemeProvider>
+        <QueryClientProvider client={queryClient}>
+          <LectureEditorProvider>
+            <Scio />
+          </LectureEditorProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </React.StrictMode>,
+  )
+}
+
+const checked = gate.check()
+if (isLanguageChosen()) {
+  // Not awaited: without a connection Scio must open at once
+  render()
+} else {
+  // The first visit of this device: the answer also names the language
+  void Promise.race([checked, new Promise((resolve) => setTimeout(resolve, 1500))]).then(render)
+}
 

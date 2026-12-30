@@ -35,6 +35,10 @@ BACKUP_FILE_SUFFIX = ".db"
 PARTIAL_SUFFIX = ".partial"
 
 
+# Why the last backup failed, None after one that worked. The next start tries
+# again after a minute, so this does not have to survive a restart.
+last_failure: dict | None = None
+
 # One backup at a time, so none removes the unfinished file of another
 _backup_lock = asyncio.Lock()
 
@@ -157,8 +161,18 @@ async def create_backup(database_path: str) -> dict:
     shaped like schemas.settings.BackupInfo: file_name, size_bytes and
     created_at (ISO timestamp of the backup file, UTC offset included).
     """
+    global last_failure
     async with _backup_lock:
-        return await asyncio.to_thread(_backup_and_prune, database_path)
+        try:
+            info = await asyncio.to_thread(_backup_and_prune, database_path)
+        except Exception as error:
+            last_failure = {
+                "failed_at": datetime.now(timezone.utc).isoformat(),
+                "reason": str(error),
+            }
+            raise
+        last_failure = None
+        return info
 
 
 def _backup_and_prune(database_path: str) -> dict:

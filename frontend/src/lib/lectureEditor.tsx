@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react'
 import { toast } from '@/components/Toaster'
+import { t } from '@/lib/i18n'
 
 // One lecture can be open in the editor dock at a time. The dock lives in the
 // app layout, so it survives navigation; minimized it shrinks to a bar.
@@ -29,7 +30,7 @@ export function LectureEditorProvider({ children }: { children: ReactNode }) {
   const flushCurrent = useCallback(async () => {
     const saved = await (flushRef.current?.() ?? Promise.resolve(true))
     if (!saved) {
-      toast.error('Notes could not be saved to the server. They are kept on this device and sync when you reopen the lecture.')
+      toast.error(t.notes.keptHere)
     }
   }, [])
 

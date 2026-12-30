@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { Info, Loader2, Target } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,16 +12,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { OptionCard } from '@/components/OptionCard'
+import { t } from '@/lib/i18n'
 import { flashcardsApi } from '@/services/api'
 import { queryKeys } from '@/lib/constants'
-import { PRACTICE_FILTERS, PRACTICE_FILTER_LABELS, practiceDecksKey, practicePath } from '@/lib/practice'
+import { PRACTICE_FILTERS, practiceDecksKey, practiceFilterLabel, practicePath } from '@/lib/practice'
 import type { PracticeCounts, PracticeFilter } from '@/types'
 
-const FILTER_DESCRIPTIONS: Record<PracticeFilter, (counts: PracticeCounts) => string> = {
-  all: () => 'Every card, new ones included',
-  weak: () => 'Still learning, or forgotten at least twice',
-  due_soon: (counts) => `Due in the next ${counts.days} days`,
-}
+const filterText = (filter: PracticeFilter, { days }: PracticeCounts): string =>
+  ({ all: t.practice.allText, weak: t.practice.weakText, due_soon: t.practice.dueSoonText(days) })[filter]
 
 interface PracticeDialogProps {
   deckIds: number[]
@@ -53,12 +51,10 @@ export function PracticeDialog({ deckIds, open, onOpenChange }: PracticeDialogPr
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-xl">
+      <DialogContent className="max-w-md">
         <DialogHeader className="text-left">
-          <DialogTitle>{deckIds.length > 1 ? `Practice ${deckIds.length} decks` : 'Practice'}</DialogTitle>
-          <DialogDescription>
-            Go through cards in random order, for example right before an exam.
-          </DialogDescription>
+          <DialogTitle>{deckIds.length > 1 ? t.practice.titleMany(deckIds.length) : t.practice.title}</DialogTitle>
+          <DialogDescription>{t.practice.text}</DialogDescription>
         </DialogHeader>
 
         {isLoading ? (
@@ -68,15 +64,15 @@ export function PracticeDialog({ deckIds, open, onOpenChange }: PracticeDialogPr
         ) : error || !counts ? (
           <div
             role="alert"
-            className="flex items-center justify-between gap-3 rounded-lg border border-destructive/50 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+            className="flex items-center justify-between gap-3 text-destructive"
           >
-            <span>{error instanceof Error ? error.message : 'Could not load the cards.'}</span>
+            <span>{error instanceof Error ? error.message : t.practice.loadFailed}</span>
             <Button size="sm" variant="outline" onClick={() => refetch()}>
-              Try again
+              {t.tryAgain}
             </Button>
           </div>
         ) : (
-          <div className="space-y-2" role="radiogroup" aria-label="Cards to practice">
+          <div className="space-y-2" role="radiogroup" aria-label={t.practice.which}>
             {PRACTICE_FILTERS.map((filter) => (
               <OptionCard
                 key={filter}
@@ -86,30 +82,24 @@ export function PracticeDialog({ deckIds, open, onOpenChange }: PracticeDialogPr
                 onClick={() => setChoice(filter)}
               >
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-medium">{PRACTICE_FILTER_LABELS[filter]}</span>
+                  <span className="font-medium">{practiceFilterLabel(filter)}</span>
                   <span className="tabular-nums text-muted-foreground">{counts[filter]}</span>
                 </div>
-                <p className="text-muted-foreground">{FILTER_DESCRIPTIONS[filter](counts)}</p>
+                <p className="text-muted-foreground">{filterText(filter, counts)}</p>
               </OptionCard>
             ))}
           </div>
         )}
 
-        <p className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          Practice does not change when cards are due. Your ratings here are not saved.
-        </p>
-
-        <DialogFooter className="gap-2 sm:gap-0">
+        <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)}>
-            Cancel
+            {t.cancel}
           </Button>
           <Button
             disabled={!counts || selectedCount === 0}
             onClick={() => navigate(practicePath(deckIds, selected))}
           >
-            <Target className="h-4 w-4 mr-2" />
-            Start practice{counts ? ` (${selectedCount} card${selectedCount === 1 ? '' : 's'})` : ''}
+            {counts ? t.practice.start(selectedCount) : t.practice.begin}
           </Button>
         </DialogFooter>
       </DialogContent>

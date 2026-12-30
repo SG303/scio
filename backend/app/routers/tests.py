@@ -1,12 +1,13 @@
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.errors import ApiError, api_error
 from app.models import AIModel, Document, Flashcard, Question, Test, TestConfig
 from app.routers.settings import get_verification_model
 from app.schemas.test import (
@@ -70,9 +71,9 @@ async def create_test_config(config: TestConfigCreate, db: AsyncSession = Depend
     result = await db.execute(select(AIModel).where(AIModel.id == config.ai_model_id))
     ai_model = result.scalar_one_or_none()
     if not ai_model:
-        raise HTTPException(status_code=404, detail="AI model not found")
+        raise ApiError(404, "model_not_found", "AI model not found")
     if not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model is not enabled")
+        raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     # Validate documents exist (if any provided) - single query instead of N queries
     if config.document_ids:
@@ -80,10 +81,10 @@ async def create_test_config(config: TestConfigCreate, db: AsyncSession = Depend
         found_ids = set(row[0] for row in result.fetchall())
         missing_ids = set(config.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     if config.is_template and config.subject_id is not None:
-        raise HTTPException(status_code=400, detail="Templates cannot belong to a subject")
+        raise ApiError(400, "template_without_subject", "Templates cannot belong to a subject")
     await ensure_subject_exists(db, config.subject_id)
 
     db_config = TestConfig(**config.model_dump())
@@ -115,7 +116,7 @@ async def update_test_config(
     )
     config = result.scalar_one_or_none()
     if not config:
-        raise HTTPException(status_code=404, detail="Test configuration not found")
+        raise ApiError(404, "test_not_found", "Test configuration not found")
 
     fields = update_data.model_dump(exclude_unset=True)
     if "subject_id" in fields:
@@ -135,7 +136,7 @@ async def delete_test_config(config_id: int, db: AsyncSession = Depends(get_db))
     )
     config = result.scalar_one_or_none()
     if not config:
-        raise HTTPException(status_code=404, detail="Test configuration not found")
+        raise ApiError(404, "test_not_found", "Test configuration not found")
 
     await _clear_flashcard_source_for_config(config.id, db)
     await db.delete(config)
@@ -196,7 +197,7 @@ async def get_test_template(template_id: int, db: AsyncSession = Depends(get_db)
     )
     template = result.scalar_one_or_none()
     if not template:
-        raise HTTPException(status_code=404, detail="Template not found")
+        raise ApiError(404, "template_not_found", "Template not found")
     return template
 
 
@@ -210,15 +211,15 @@ async def update_test_template(
     )
     template = result.scalar_one_or_none()
     if not template:
-        raise HTTPException(status_code=404, detail="Template not found")
+        raise ApiError(404, "template_not_found", "Template not found")
 
     # Validate AI model exists and is enabled
     result = await db.execute(select(AIModel).where(AIModel.id == config.ai_model_id))
     ai_model = result.scalar_one_or_none()
     if not ai_model:
-        raise HTTPException(status_code=404, detail="AI model not found")
+        raise ApiError(404, "model_not_found", "AI model not found")
     if not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model is not enabled")
+        raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     # Validate documents exist (if any provided) - single query instead of N queries
     if config.document_ids:
@@ -226,7 +227,7 @@ async def update_test_template(
         found_ids = set(row[0] for row in result.fetchall())
         missing_ids = set(config.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     # Update template fields
     template.title = config.title
@@ -249,7 +250,7 @@ async def delete_test_template(template_id: int, db: AsyncSession = Depends(get_
     )
     template = result.scalar_one_or_none()
     if not template:
-        raise HTTPException(status_code=404, detail="Template not found")
+        raise ApiError(404, "template_not_found", "Template not found")
 
     # With the TestConfig.tests cascade (referential integrity), deleting the
     # template also deletes its tests and questions. Clear the source links
@@ -277,9 +278,9 @@ async def create_and_generate_test(
     result = await db.execute(select(AIModel).where(AIModel.id == request.ai_model_id))
     ai_model = result.scalar_one_or_none()
     if not ai_model:
-        raise HTTPException(status_code=404, detail="AI model not found")
+        raise ApiError(404, "model_not_found", "AI model not found")
     if not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model is not enabled")
+        raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     # Validate documents (if any provided)
     documents = []
@@ -289,7 +290,7 @@ async def create_and_generate_test(
         found_ids = {d.id for d in documents}
         missing_ids = set(request.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     await ensure_subject_exists(db, request.subject_id)
 
@@ -326,17 +327,17 @@ async def create_and_generate_test(
         if progress_token:
             generation_progress.complete(progress_token, len(questions_data), num_questions)
     except GenerationCancelled:
-        raise HTTPException(status_code=400, detail="Generation cancelled")
+        raise ApiError(400, "generation_cancelled", "Generation cancelled")
     except ValueError as e:
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
         if progress_token:
             generation_progress.fail(progress_token, str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to generate test: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate test: {str(e)}")
     except Exception as e:
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
         if progress_token:
             generation_progress.fail(progress_token, "Generation failed")
-        raise HTTPException(status_code=500, detail="Failed to generate test. Please try again.")
+        raise ApiError(500, "generation_failed", "Failed to generate test. Please try again.")
 
     # Persist config + test + questions in a single commit
     db_config = TestConfig(
@@ -395,23 +396,24 @@ async def generate_test(
     )
     config = result.scalar_one_or_none()
     if not config:
-        raise HTTPException(status_code=404, detail="Test configuration not found")
+        raise ApiError(404, "test_not_found", "Test configuration not found")
 
     # Tests generated here hang on the config; for a template, deleting the
     # template would cascade to them. Templates are used via the create
     # wizard (create-and-generate) instead.
     if config.is_template:
-        raise HTTPException(
-            status_code=400,
-            detail="Templates cannot generate tests directly. Use the template in the Create Test wizard.",
+        raise ApiError(
+            400,
+            "template_no_test",
+            "Templates cannot generate tests directly. Use the template in the Create Test wizard.",
         )
 
     # Validate AI model exists
     if not config.ai_model:
-        raise HTTPException(status_code=400, detail="AI model not found for this configuration")
+        raise ApiError(400, "model_not_found", "AI model not found for this configuration")
 
     if not config.ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model is not enabled")
+        raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     # Determine number of questions (allow override for templates)
     num_questions = config.num_questions
@@ -451,20 +453,22 @@ async def generate_test(
         if progress_token:
             generation_progress.complete(progress_token, len(questions_data), num_questions)
     except GenerationCancelled:
-        raise HTTPException(status_code=400, detail="Generation cancelled")
+        raise ApiError(400, "generation_cancelled", "Generation cancelled")
     except ValueError as e:
         # ValueError typically contains user-friendly messages (e.g., "API key not configured")
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
         if progress_token:
             generation_progress.fail(progress_token, str(e))
-        raise HTTPException(status_code=500, detail=f"Failed to generate test: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate test: {str(e)}")
     except Exception as e:
         # Generic exceptions - log full error but return sanitized message
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
         if progress_token:
             generation_progress.fail(progress_token, "Generation failed")
-        raise HTTPException(
-            status_code=500, detail="Failed to generate test. Please try again or contact support."
+        raise ApiError(
+            500,
+            "generation_failed",
+            "Failed to generate test. Please try again or contact support.",
         )
 
     # Create test
@@ -498,7 +502,17 @@ async def list_tests(db: AsyncSession = Depends(get_db)):
     )
     tests = result.scalars().all()
 
-    return [build_test_response(t, t.config) for t in tests]
+    answered = await db.execute(
+        select(Question.test_id, func.count())
+        .join(Test, Test.id == Question.test_id)
+        .where(Test.status == "in_progress", Question.user_answer.is_not(None))
+        .group_by(Question.test_id)
+    )
+    counts = dict(answered.tuples().all())
+    responses = [build_test_response(t, t.config) for t in tests]
+    for response in responses:
+        response.answered_questions = counts.get(response.id, 0)
+    return responses
 
 
 @router.get("/{test_id}", response_model=TestDetailResponse)
@@ -511,7 +525,7 @@ async def get_test(test_id: int, db: AsyncSession = Depends(get_db)):
     )
     test = result.scalar_one_or_none()
     if not test:
-        raise HTTPException(status_code=404, detail="Test not found")
+        raise ApiError(404, "test_not_found", "Test not found")
 
     # Build questions response
     questions = []
@@ -552,10 +566,10 @@ async def start_test(test_id: int, db: AsyncSession = Depends(get_db)):
     )
     test = result.scalar_one_or_none()
     if not test:
-        raise HTTPException(status_code=404, detail="Test not found")
+        raise ApiError(404, "test_not_found", "Test not found")
 
     if test.status != "generated":
-        raise HTTPException(status_code=400, detail="Test has already been started")
+        raise ApiError(400, "test_started", "Test has already been started")
 
     test.status = "in_progress"
     test.started_at = datetime.now(timezone.utc)
@@ -572,10 +586,10 @@ async def submit_answer(test_id: int, answer: AnswerSubmit, db: AsyncSession = D
     result = await db.execute(select(Test).where(Test.id == test_id))
     test = result.scalar_one_or_none()
     if not test:
-        raise HTTPException(status_code=404, detail="Test not found")
+        raise ApiError(404, "test_not_found", "Test not found")
 
     if test.status != "in_progress":
-        raise HTTPException(status_code=400, detail="Test is not in progress")
+        raise ApiError(400, "test_not_running", "Test is not in progress")
 
     # Get question
     result = await db.execute(
@@ -583,7 +597,7 @@ async def submit_answer(test_id: int, answer: AnswerSubmit, db: AsyncSession = D
     )
     question = result.scalar_one_or_none()
     if not question:
-        raise HTTPException(status_code=404, detail="Question not found")
+        raise ApiError(404, "question_not_found", "Question not found")
 
     # Update answer
     question.user_answer = answer.answer
@@ -602,10 +616,10 @@ async def submit_test(test_id: int, db: AsyncSession = Depends(get_db)):
     )
     test = result.scalar_one_or_none()
     if not test:
-        raise HTTPException(status_code=404, detail="Test not found")
+        raise ApiError(404, "test_not_found", "Test not found")
 
     if test.status == "completed":
-        raise HTTPException(status_code=400, detail="Test has already been submitted")
+        raise ApiError(400, "test_submitted", "Test has already been submitted")
 
     # Calculate score
     correct = sum(1 for q in test.questions if q.is_correct)
@@ -652,7 +666,7 @@ async def delete_test(test_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Test).where(Test.id == test_id))
     test = result.scalar_one_or_none()
     if not test:
-        raise HTTPException(status_code=404, detail="Test not found")
+        raise ApiError(404, "test_not_found", "Test not found")
 
     # Referential integrity: flashcards generated from this test's questions
     # keep a source_question_id; clear it before the questions are deleted,
@@ -706,12 +720,12 @@ async def verify_single_question(
     question = result.scalar_one_or_none()
 
     if not question:
-        raise HTTPException(status_code=404, detail="Question not found")
+        raise ApiError(404, "question_not_found", "Question not found")
 
     # 2. Enforce "Review Phase" Only
     if question.test.status != "completed":
-        raise HTTPException(
-            status_code=400, detail="Verification is only available after completing the test."
+        raise ApiError(
+            400, "test_not_completed", "Verification is only available after completing the test."
         )
 
     # 3. Prepare data for the AI
@@ -731,4 +745,4 @@ async def verify_single_question(
 
     except Exception as e:
         logger.error(f"Verification failed: {e}")
-        raise HTTPException(status_code=500, detail="Failed to verify question with AI")
+        raise ApiError(500, "verification_failed", "Failed to verify question with AI")

@@ -15,6 +15,7 @@ type Shot = {
   /** Only the visible part: overlays and full-screen pages. */
   viewport?: boolean
   signedIn?: boolean
+  language?: 'de'
 }
 
 const signIn = (page: Page) =>
@@ -24,7 +25,7 @@ const click = (page: Page, name: string) => page.getByRole('button', { name }).f
 
 const shots: Shot[] = [
   // ----- Pages
-  { name: 'dashboard', path: '/', ready: 'Recent tests' },
+  { name: 'dashboard', path: '/', ready: 'Looking back' },
   { name: 'subjects', path: '/subjects', ready: 'Basic Astronomy' },
   { name: 'subject', path: '/subjects/1', ready: 'The inner planets' },
   {
@@ -34,6 +35,16 @@ const shots: Shot[] = [
     prepare: (page) => click(page, '2 chapters'),
   },
   { name: 'decks', path: '/flashcards', ready: 'Capitals' },
+  {
+    name: 'decks-pick',
+    path: '/flashcards',
+    ready: 'Capitals',
+    prepare: async (page) => {
+      await click(page, 'Study several together')
+      await page.getByRole('checkbox', { name: 'Planets' }).click()
+    },
+    viewport: true,
+  },
   { name: 'deck', path: '/flashcards/1', ready: 'Which planet spins on its side?' },
   { name: 'study-question', path: '/flashcards/1/study', ready: 'Red Planet', viewport: true },
   {
@@ -46,13 +57,13 @@ const shots: Shot[] = [
   {
     name: 'study-complete',
     path: '/flashcards/session-complete?session=1',
-    ready: 'Time spent',
+    ready: 'Session complete',
     viewport: true,
   },
   { name: 'tests', path: '/tests', ready: 'Planets final' },
-  { name: 'take-test', path: '/test/2', ready: 'Which planet is closest to the Sun?' },
+  { name: 'take-test', path: '/test/2', ready: 'Which planet is closest to the Sun?', viewport: true },
   { name: 'results', path: '/results/1', ready: 'Question review' },
-  { name: 'stats', path: '/stats', ready: 'Reviews per day' },
+  { name: 'stats', path: '/stats', ready: 'Longest streak' },
   { name: 'more', path: '/more', ready: 'Appearance' },
   { name: 'create-test-materials', path: '/create?subject=1', ready: 'The inner planets' },
   {
@@ -61,14 +72,15 @@ const shots: Shot[] = [
     ready: 'Quick quiz',
     prepare: (page) => click(page, 'Continue'),
   },
-  { name: 'settings-models', path: '/settings', ready: 'Verification model' },
+  { name: 'settings', path: '/settings', ready: 'none connected' },
+  { name: 'settings-models', path: '/settings/models', ready: 'Verification model' },
   { name: 'settings-providers', path: '/settings/providers', ready: 'ChatGPT subscription' },
   { name: 'settings-account-setup', path: '/settings/account', ready: 'One-time code' },
   { name: 'settings-account', path: '/settings/account', ready: 'Change password', auth: 'account=true', signedIn: true },
   {
     name: 'settings-account-new-key',
-    path: '/settings/account',
-    ready: 'Change password',
+    path: '/settings/keys',
+    ready: 'For other programs',
     auth: 'account=true',
     signedIn: true,
     prepare: async (page) => {
@@ -94,6 +106,10 @@ const shots: Shot[] = [
     },
     viewport: true,
   },
+  // ----- German, one page of every kind
+  { name: 'de-start', path: '/', ready: 'Rückblick', language: 'de' },
+  { name: 'de-deck', path: '/flashcards/1', ready: 'Which planet spins on its side?', language: 'de' },
+  { name: 'de-settings', path: '/settings', ready: 'keiner verbunden', language: 'de' },
   // ----- Open overlays
   {
     name: 'overlay-sign-in',
@@ -128,10 +144,10 @@ const shots: Shot[] = [
   },
   {
     name: 'overlay-menu',
-    path: '/flashcards',
-    ready: 'Capitals',
+    path: '/flashcards/1',
+    ready: 'Which planet spins on its side?',
     prepare: async (page) => {
-      await click(page, 'Actions for Planets')
+      await click(page, 'More deck actions')
       await expect(page.getByRole('menu')).toBeVisible()
     },
     viewport: true,
@@ -141,7 +157,7 @@ const shots: Shot[] = [
     path: '/subjects',
     ready: 'Basic Astronomy',
     prepare: async (page) => {
-      await click(page, 'New Subject')
+      await click(page, 'New subject')
       await expect(page.getByRole('dialog')).toBeVisible()
     },
     viewport: true,
@@ -169,7 +185,7 @@ const shots: Shot[] = [
   },
   {
     name: 'overlay-toast',
-    path: '/settings',
+    path: '/settings/models',
     ready: 'Verification model',
     prepare: async (page) => {
       await page.getByLabel('Default model').click()
@@ -206,10 +222,11 @@ const shots: Shot[] = [
   },
 ]
 
-for (const { name, path, ready, auth, signedIn, prepare, viewport } of shots) {
+for (const { name, path, ready, auth, signedIn, prepare, viewport, language } of shots) {
   test(name, async ({ page }) => {
     if (auth) await page.request.post(`/e2e/auth?${auth}`)
     if (signedIn) await signIn(page)
+    if (language) await page.addInitScript((choice) => localStorage.setItem('scio-language', choice), language)
     await page.goto(path)
     await expect(page.getByText(ready).first()).toBeVisible()
     await prepare?.(page)

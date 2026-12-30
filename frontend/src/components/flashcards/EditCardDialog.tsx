@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -12,6 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { t } from '@/lib/i18n'
 import { flashcardsApi } from '@/services/api'
 import { explanationErrorMessage } from '@/components/flashcards/ExplanationPanel'
 
@@ -46,10 +46,10 @@ export function EditCardDialog({ cardId, initial, onClose, onSaved }: EditCardDi
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[calc(100%-2rem)] max-w-md rounded-xl">
+      <DialogContent className="max-w-md">
         <DialogHeader className="text-left">
-          <DialogTitle>Edit card</DialogTitle>
-          <DialogDescription>Changes apply right away in this session.</DialogDescription>
+          <DialogTitle>{t.deck.editCardTitle}</DialogTitle>
+          <DialogDescription>{t.explain.editText}</DialogDescription>
         </DialogHeader>
         <form
           id="edit-study-card"
@@ -60,29 +60,25 @@ export function EditCardDialog({ cardId, initial, onClose, onSaved }: EditCardDi
           }}
         >
           <div className="space-y-2">
-            <Label htmlFor="study-card-front">Front</Label>
+            <Label htmlFor="study-card-front">{t.deck.front}</Label>
             <Textarea id="study-card-front" value={front} onChange={(e) => setFront(e.target.value)} rows={3} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="study-card-back">Back</Label>
+            <Label htmlFor="study-card-back">{t.deck.back}</Label>
             <Textarea id="study-card-back" value={back} onChange={(e) => setBack(e.target.value)} rows={4} />
           </div>
-          <p className="flex gap-2 text-xs text-muted-foreground">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            Saving removes the stored AI explanation for this card.
-          </p>
           {save.isError && (
-            <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive" role="alert">
-              Card not saved: {explanationErrorMessage(save.error)}
+            <p className="text-destructive" role="alert">
+              {t.explain.cardNotSaved(explanationErrorMessage(save.error))}
             </p>
           )}
         </form>
-        <DialogFooter className="flex-row justify-end gap-2 sm:space-x-0">
-          <Button variant="outline" size="sm" onClick={onClose}>
-            Cancel
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
           </Button>
-          <Button type="submit" size="sm" form="edit-study-card" disabled={!canSave}>
-            {save.isPending ? 'Saving…' : 'Save card'}
+          <Button type="submit" form="edit-study-card" disabled={!canSave}>
+            {save.isPending ? t.saving : t.explain.saveCard}
           </Button>
         </DialogFooter>
       </DialogContent>

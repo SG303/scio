@@ -1,6 +1,7 @@
 import type {
   AIModel,
   ApiKey,
+  BackupStatus,
   CardExplanation,
   CardFollowUp,
   ChatMessage,
@@ -51,6 +52,7 @@ import type {
   LectureListItem,
   SessionInfo
 } from '@/types'
+import { errorText, t } from '@/lib/i18n'
 import { forgetSession, gate, rememberSession } from '@/lib/session'
 
 const API_BASE = '/api'
@@ -115,7 +117,7 @@ interface RequestOptions extends RequestInit {
 }
 
 /** The only place that talks to the server. Throws an ApiError unless it says ok. */
-async function request(endpoint: string, options: RequestOptions = {}, failure = 'Request failed'): Promise<Response> {
+async function request(endpoint: string, options: RequestOptions = {}, failure = t.requestFailed): Promise<Response> {
   const { signedOut = options.method ? 'wait' : 'fail', ...init } = options
   for (let refusals = 1; ; refusals++) {
     const response = await fetch(`${API_BASE}${endpoint}`, {
@@ -127,14 +129,15 @@ async function request(endpoint: string, options: RequestOptions = {}, failure =
 
     const error = await response.json().catch(() => ({ detail: failure }))
     if (error?.code !== 'not_signed_in') {
-      throw new ApiError(formatErrorDetail(error?.detail) || failure, response.status, error?.code)
+      const message = formatErrorDetail(error?.detail) || failure
+      throw new ApiError(errorText(message, error?.code, error?.params), response.status, error?.code)
     }
     if (refusals < MAX_REFUSALS) {
       if (await gate.check()) continue
       if (signedOut === 'wait' && (await gate.waitForSignIn())) continue
     }
     gate.noticed()
-    throw new ApiError('Not done: you are not signed in any more.', response.status, error.code)
+    throw new ApiError(t.notDoneSignedOut, response.status, error.code)
   }
 }
 
@@ -142,7 +145,7 @@ async function fetchApi<T>(endpoint: string, options?: RequestOptions): Promise<
   const response = await request(endpoint, {
     ...options,
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-  }, 'An error occurred')
+  })
   return response.json()
 }
 
@@ -221,6 +224,10 @@ export const settingsApi = {
       method: 'PUT',
       body: JSON.stringify(data),
     }),
+
+  backups: () => fetchApi<BackupStatus>('/settings/backups'),
+
+  backUp: () => fetchApi<unknown>('/settings/backups', { method: 'POST' }),
 }
 
 export const providersApi = {
@@ -319,7 +326,7 @@ export const documentsApi = {
     formData.append('doc_type', docType)
     formData.append('file', file)
 
-    const response = await request('/documents/upload', { method: 'POST', body: formData }, 'Upload failed')
+    const response = await request('/documents/upload', { method: 'POST', body: formData })
     return response.json() as Promise<Document>
   },
   
@@ -481,7 +488,6 @@ export const flashcardsApi = {
     const response = await request(
       `/flashcards/decks/${deckId}/export?format=${format}`,
       { method: 'POST' },
-      'Export failed',
     )
     const blob = await response.blob()
     const url = URL.createObjectURL(blob)
@@ -501,7 +507,6 @@ export const flashcardsApi = {
     const response = await request(
       `/flashcards/decks/${deckId}/import`,
       { method: 'POST', body: formData },
-      'Import failed',
     )
     return response.json()
   },
@@ -720,7 +725,6 @@ export const lecturesApi = {
     const response = await request(
       `/lectures/${id}/images`,
       { method: 'POST', body: formData },
-      'Image upload failed',
     )
     return (await response.json() as { url: string }).url
   },

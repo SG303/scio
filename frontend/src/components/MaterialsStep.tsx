@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Upload } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { OptionCard } from '@/components/OptionCard'
 import { DocumentPicker } from '@/components/DocumentPicker'
 import { AddDocumentDialog } from '@/components/AddDocumentDialog'
+import { t } from '@/lib/i18n'
+import { textButtonClass } from '@/components/List'
 import { lecturesApi } from '@/services/api'
 import { queryKeys } from '@/lib/constants'
 import type { Document, SubjectListItem } from '@/types'
@@ -25,8 +26,8 @@ type MaterialsStepProps = {
   /** Lecture notes of the chosen subject used as study material. */
   lectureIds: number[]
   onLectureIdsChange: (ids: number[]) => void
-  /** "questions" or "flashcards" — used in the topic-only hint. */
-  generates: string
+  /** What is created, for the hint when nothing is chosen. */
+  generates: 'questions' | 'cards'
   /** Optional extra field shown below the subject (e.g. template picker). */
   children?: ReactNode
   onContinue: () => void
@@ -87,16 +88,9 @@ export function MaterialsStep({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Subject & Materials</CardTitle>
-        <CardDescription>
-          Optionally file it under a subject and choose documents or lectures as context
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
+    <div className="space-y-8">
         <div className="space-y-2">
-          <Label htmlFor="subject">Subject (optional)</Label>
+          <Label htmlFor="subject">{t.optional(t.create.subject)}</Label>
           <Select
             value={subjectId !== null ? String(subjectId) : NO_SUBJECT}
             onValueChange={handleSubjectChange}
@@ -105,7 +99,7 @@ export function MaterialsStep({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NO_SUBJECT}>No subject</SelectItem>
+              <SelectItem value={NO_SUBJECT}>{t.assign.none}</SelectItem>
               {subjects.map((subject) => (
                 <SelectItem key={subject.id} value={String(subject.id)}>
                   {subject.title}
@@ -113,10 +107,8 @@ export function MaterialsStep({
               ))}
             </SelectContent>
           </Select>
-          <p className="text-xs text-muted-foreground">
-            {subjectId !== null
-              ? "The subject's default documents are pre-selected; you can still pick any other."
-              : 'It will be listed under Tests or Flashcards; you can assign a subject later.'}
+          <p className="text-[13px] text-muted-foreground">
+            {subjectId !== null ? t.create.subjectPicked : t.create.subjectNone}
           </p>
         </div>
 
@@ -124,7 +116,7 @@ export function MaterialsStep({
 
         {subjectId !== null && lectures.length > 0 && (
           <div className="space-y-2">
-            <Label>Lectures (optional)</Label>
+            <Label>{t.optional(t.create.lectures)}</Label>
             <div className="grid gap-2">
               {lectures.map((lecture) => (
                 <OptionCard
@@ -140,8 +132,8 @@ export function MaterialsStep({
                   }
                 >
                   <span className="block font-medium">{lecture.title}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    Lecture notes · {lecture.word_count} {lecture.word_count === 1 ? 'word' : 'words'}
+                  <span className="block text-[13px] text-muted-foreground">
+                    {t.notes.words(lecture.word_count)}
                   </span>
                 </OptionCard>
               ))}
@@ -151,15 +143,15 @@ export function MaterialsStep({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-4">
-            <Label>Documents (optional)</Label>
-            <Button variant="outline" size="sm" onClick={() => setIsAddOpen(true)}>
-              <Upload className="h-4 w-4 mr-2" />
-              Add Document
-            </Button>
+            <Label>{t.optional(t.create.documents)}</Label>
+            <button type="button" className={textButtonClass} onClick={() => setIsAddOpen(true)}>
+              <Plus className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden />
+              {t.documents.add}
+            </button>
           </div>
           {documentIds.length === 0 && lectureIds.length === 0 && (
-            <p className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-              No documents selected. The AI will generate {generates} based on your title/topic.
+            <p className="text-[13px] text-muted-foreground">
+              {generates === 'cards' ? t.create.noneCards : t.create.noneQuestions}
             </p>
           )}
           {documents.length > 0 && (
@@ -167,16 +159,13 @@ export function MaterialsStep({
           )}
         </div>
 
-        <div className="flex justify-end border-t pt-4">
-          <Button onClick={onContinue}>Continue</Button>
-        </div>
-      </CardContent>
+        <Button onClick={onContinue}>{t.continue}</Button>
 
       <AddDocumentDialog
         open={isAddOpen}
         onOpenChange={setIsAddOpen}
         onCreated={(doc) => onDocumentIdsChange([...documentIds, doc.id])}
       />
-    </Card>
+    </div>
   )
 }

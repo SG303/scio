@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { AuthField } from '@/components/auth/AuthField'
 import { Button } from '@/components/ui/button'
+import { t } from '@/lib/i18n'
 import { ApiError, authApi } from '@/services/api'
 
 const FIELD_OF: Record<string, 'code' | 'username' | 'password'> = {
@@ -27,7 +28,7 @@ export function SetupForm() {
     event.preventDefault()
     if (busy) return
     if (values.password !== values.repeat) {
-      setError({ field: 'repeat', message: 'The two passwords are not the same.' })
+      setError({ field: 'repeat', message: t.account.notTheSame })
       return
     }
     setBusy(true)
@@ -39,7 +40,7 @@ export function SetupForm() {
       const known = err instanceof ApiError
       setError({
         field: (known && FIELD_OF[err.code ?? '']) || 'form',
-        message: known ? err.message : 'Scio cannot be reached. Check your connection and try again.',
+        message: known ? err.message : t.unreachable,
       })
     } finally {
       setBusy(false)
@@ -49,29 +50,29 @@ export function SetupForm() {
   return (
     <form onSubmit={submit} className="space-y-4">
       <AuthField
-        label="One-time code"
-        hint="In the file setup-code in the data folder on your server. So nobody can create the account before you."
+        label={t.account.code}
+        hint={t.account.codeHint}
         placeholder="ABCD-2345"
         autoComplete="off"
         autoCapitalize="characters"
         {...field('code')}
       />
-      <AuthField label="User name" autoComplete="username" autoCapitalize="none" {...field('username')} />
+      <AuthField label={t.account.username} autoComplete="username" autoCapitalize="none" {...field('username')} />
       <AuthField
-        label="Password"
-        hint="At least 10 characters."
+        label={t.account.password}
+        hint={t.account.passwordHint}
         type="password"
         autoComplete="new-password"
         {...field('password')}
       />
-      <AuthField label="Repeat password" type="password" autoComplete="new-password" {...field('repeat')} />
+      <AuthField label={t.account.repeatPassword} type="password" autoComplete="new-password" {...field('repeat')} />
       {error?.field === 'form' && (
         <p role="alert" className="text-sm text-destructive">
           {error.message}
         </p>
       )}
       <Button type="submit" className="h-11" disabled={busy}>
-        Create account
+        {t.account.createButton}
       </Button>
     </form>
   )

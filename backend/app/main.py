@@ -25,6 +25,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.auth_middleware import AuthMiddleware
 from app.config import get_settings
 from app.database import async_session, init_db
+from app.errors import ApiError
 from app.migrations.add_document_chapters import migrate as migrate_document_chapters
 from app.migrations.add_flashcard_explanation import migrate as migrate_flashcard_explanation
 from app.migrations.add_flashcard_tables import migrate as migrate_flashcard_tables
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI):
     db_backup.remove_partial_copies(db_backup.get_local_backup_dir(settings.database_path))
     # Copying and checking a large database takes a while
     await asyncio.to_thread(startup.copy_before_update, settings.database_path, VERSION)
+    new_installation = startup.is_new_installation(settings.database_path)
     await init_db()
 
     # Run migrations to add any missing columns/tables
@@ -86,6 +88,7 @@ async def lifespan(app: FastAPI):
     migrate_flashcard_explanation()
     migrate_review_idempotency()
     startup.remember_version(settings.database_path, VERSION)
+    startup.remember_language(settings.database_path, new_installation)
 
     # Seed default AI models
     async with async_session() as db:
@@ -133,7 +136,18 @@ CONTENT_SECURITY_POLICY = "; ".join(
 
 @app.exception_handler(auth.AuthError)
 async def auth_error(request: Request, error: auth.AuthError) -> JSONResponse:
-    return JSONResponse({"detail": error.message, "code": error.code}, status_code=error.status)
+    return JSONResponse(
+        {"detail": error.message, "code": error.code, "params": error.params},
+        status_code=error.status,
+    )
+
+
+@app.exception_handler(ApiError)
+async def api_error(request: Request, error: ApiError) -> JSONResponse:
+    return JSONResponse(
+        {"detail": error.detail, "code": error.code, "params": error.params},
+        status_code=error.status_code,
+    )
 
 
 # Innermost: a request from another site is refused before its session is read

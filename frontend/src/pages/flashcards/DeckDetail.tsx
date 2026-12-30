@@ -1,32 +1,18 @@
 import { useState } from 'react'
-import { useParams, useNavigate, Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowLeft,
-  Plus,
-  Trash2,
-  Edit2,
-  Sparkles,
-  BookOpen,
-  MoreHorizontal,
-  Download,
-  Upload,
-  SearchX,
-  Target,
-  TriangleAlert,
-} from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Download, FolderOpen, MoreHorizontal, Pencil, Plus, SearchX, Trash2, Upload } from 'lucide-react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Choices } from '@/components/Choices'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { EmptyState } from '@/components/EmptyState'
+import { CardDialog } from '@/components/flashcards/CardDialog'
+import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
+import { textButtonClass } from '@/components/List'
+import { PageHeader } from '@/components/PageHeader'
+import { QueryState } from '@/components/QueryState'
+import { AssignSubjectDialog } from '@/components/SubjectAssignment'
 import { toast } from '@/components/Toaster'
 import { Button } from '@/components/ui/button'
-import { QueryState } from '@/components/QueryState'
-import { PageHeader, SectionHeader } from '@/components/PageHeader'
-import { EmptyState } from '@/components/EmptyState'
-import { List, ListRow, RowActions } from '@/components/List'
-import { deckIsStudiable, deckStudyCount } from '@/lib/decks'
-import { cardStates, cardStateClass } from '@/lib/studyColors'
-import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
   Dialog,
   DialogContent,
@@ -42,637 +28,379 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { NeedsAttentionBadge } from '@/components/flashcards/NeedsAttention'
-import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
-import { flashcardsApi } from '@/services/api'
-import { cn } from '@/lib/utils'
-import type { Flashcard, NewCardOrder } from '@/types'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { queryKeys } from '@/lib/constants'
+import { deckStudyCount } from '@/lib/decks'
+import { t } from '@/lib/i18n'
+import { ApiError, flashcardsApi, subjectsApi } from '@/services/api'
+import type { Flashcard, FlashcardDeckWithStats, NewCardOrder } from '@/types'
+
+type OpenDialog = 'settings' | 'subject' | 'import' | 'delete' | 'practice'
 
 export default function DeckDetail() {
   const { deckId } = useParams<{ deckId: string }>()
+  const id = Number(deckId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const [dialog, setDialog] = useState<OpenDialog | null>(null)
+  const closeDialog = () => setDialog(null)
+  /** The card being edited, or 'new' */
+  const [editing, setEditing] = useState<Flashcard | 'new' | null>(null)
+  const [filter, setFilter] = useState<'all' | 'difficult'>('all')
 
-  const [isAddingCard, setIsAddingCard] = useState(false)
-  // P4.3: deck settings (title, description, new_cards_per_day, new_card_order)
-  const [isEditingDeck, setIsEditingDeck] = useState(false)
-  const [deckForm, setDeckForm] = useState({
-    title: '',
-    description: '',
-    new_cards_per_day: 20,
-    new_card_order: 'created' as NewCardOrder,
+  const deckQuery = useQuery({ queryKey: queryKeys.flashcardDeck(id), queryFn: () => flashcardsApi.getDeck(id) })
+  const cardsQuery = useQuery({ queryKey: queryKeys.flashcardCards(id), queryFn: () => flashcardsApi.listCards(id) })
+  // Only names the subject
+  const { data: subjects = [] } = useQuery({ queryKey: queryKeys.subjects, queryFn: subjectsApi.list })
+
+  const exportDeck = useMutation({
+    mutationFn: (format: 'apkg' | 'csv') => flashcardsApi.exportDeck(id, format, deckQuery.data!.title),
+    onSuccess: () => toast.success(t.deck.exported),
+    onError: (err) => toast.error(err.message || t.deck.exportFailed),
   })
-  const [editingCard, setEditingCard] = useState<Flashcard | null>(null)
-  const [deletingCardId, setDeletingCardId] = useState<number | null>(null)
-  const [newCard, setNewCard] = useState({ front: '', back: '' })
-  // P6.1: CSV import dialog
-  const [showImportDialog, setShowImportDialog] = useState(false)
-  const [importFile, setImportFile] = useState<File | null>(null)
-  const [showPracticeDialog, setShowPracticeDialog] = useState(false)
-  // Card list filter: everything, or only problem cards
-  const [cardFilter, setCardFilter] = useState<'all' | 'attention'>('all')
-
-  // Fetch deck
-  const {
-    data: deck,
-    isLoading: deckLoading,
-    error: deckError,
-    refetch: refetchDeck,
-  } = useQuery({
-    queryKey: queryKeys.flashcardDeck(deckId),
-    queryFn: () => flashcardsApi.getDeck(parseInt(deckId!)),
-    enabled: !!deckId,
-  })
-
-  // Fetch cards
-  const {
-    data: cards = [],
-    isLoading: cardsLoading,
-    error: cardsError,
-    refetch: refetchCards,
-  } = useQuery({
-    queryKey: queryKeys.flashcardCards(deckId),
-    queryFn: () => flashcardsApi.listCards(parseInt(deckId!)),
-    enabled: !!deckId,
-  })
-
-  // P6.1: export/import
-  const exportMutation = useMutation({
-    mutationFn: ({ format }: { format: 'apkg' | 'csv' }) =>
-      flashcardsApi.exportDeck(parseInt(deckId!), format, deck!.title),
-    onSuccess: () => toast.success('Export downloaded'),
-    onError: (err) => toast.error(err instanceof Error ? err.message : 'Export failed'),
-  })
-
-  const importMutation = useMutation({
-    mutationFn: (file: File) => flashcardsApi.importCards(parseInt(deckId!), file),
-    onSuccess: (result) => {
-      toast.success(`Imported ${result.cards_imported} cards${result.rows_skipped ? `, ${result.rows_skipped} rows skipped` : ''}`)
-      setShowImportDialog(false)
-      setImportFile(null)
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deckId) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardCards(deckId) })
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : 'Import failed'),
-  })
-
-  // Create card mutation
-  const createCardMutation = useMutation({
-    mutationFn: ({ front, back }: { front: string; back: string }) =>
-      flashcardsApi.createCard(parseInt(deckId!), { front, back }),
+  const deleteDeck = useMutation({
+    mutationFn: () => flashcardsApi.deleteDeck(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardCards(deckId) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deckId) })
-      setIsAddingCard(false)
-      setNewCard({ front: '', back: '' })
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to add card')
-    },
-  })
-
-  // Update card mutation
-  const updateCardMutation = useMutation({
-    mutationFn: ({ cardId, front, back }: { cardId: number; front: string; back: string }) =>
-      flashcardsApi.updateCard(cardId, { front, back }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardCards(deckId) })
-      setEditingCard(null)
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to save card')
-    },
-  })
-
-  // Delete card mutation
-  const deleteCardMutation = useMutation({
-    mutationFn: flashcardsApi.deleteCard,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardCards(deckId) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deckId) })
-      // P3.2: the deck list shows card counts — refresh it as well
       queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
-      setDeletingCardId(null)
+      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardStats })
+      queryClient.invalidateQueries({ queryKey: queryKeys.subjects })
+      navigate('/flashcards', { replace: true })
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete card')
-    },
+    onError: (err) => toast.error(err.message || t.deck.deleteFailed),
   })
 
-  const handleCreateCard = () => {
-    if (newCard.front.trim() && newCard.back.trim()) {
-      createCardMutation.mutate(newCard)
-    }
+  const error = deckQuery.error ?? cardsQuery.error
+  if (error instanceof ApiError && error.status === 404) {
+    return (
+      <EmptyState
+        icon={SearchX}
+        title={t.deck.notFound}
+        description={t.deck.notFoundText}
+        action={
+          <Link to="/flashcards" className={textButtonClass}>
+            {t.study.toDecks}
+          </Link>
+        }
+      />
+    )
   }
-
-  const handleUpdateCard = () => {
-    if (editingCard && editingCard.front.trim() && editingCard.back.trim()) {
-      updateCardMutation.mutate({
-        cardId: editingCard.id,
-        front: editingCard.front,
-        back: editingCard.back,
-      })
-    }
-  }
-
-  const handleDeleteCard = () => {
-    if (deletingCardId) {
-      deleteCardMutation.mutate(deletingCardId)
-    }
-  }
-
-  // P4.3: save deck settings — invalidates the deck and the deck list
-  const updateDeckMutation = useMutation({
-    mutationFn: (data: {
-      title: string
-      description: string
-      new_cards_per_day: number
-      new_card_order: NewCardOrder
-    }) =>
-      flashcardsApi.updateDeck(parseInt(deckId!), data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deckId) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
-      setIsEditingDeck(false)
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to save deck settings')
-    },
-  })
-
-  const handleOpenEditDeck = () => {
-    setDeckForm({
-      title: deck?.title ?? '',
-      description: deck?.description ?? '',
-      new_cards_per_day: deck?.new_cards_per_day ?? 20,
-      new_card_order: deck?.new_card_order ?? 'created',
-    })
-    setIsEditingDeck(true)
-  }
-
-  if (deckLoading || cardsLoading) {
-    return <QueryState loading />
-  }
-
-  // P3.3: a failed query is an error, not an empty deck
-  if (deckError || cardsError) {
+  const { data: deck } = deckQuery
+  const { data: cards } = cardsQuery
+  if (error || !deck || !cards) {
     return (
       <QueryState
-        error={deckError || cardsError}
+        loading={!error}
+        error={error}
         onRetry={() => {
-          refetchDeck()
-          refetchCards()
+          deckQuery.refetch()
+          cardsQuery.refetch()
         }}
       />
     )
   }
 
-  if (!deck) {
-    return (
-      <div className="mx-auto max-w-5xl">
-        <EmptyState
-          icon={SearchX}
-          title="Deck not found"
-          description="This deck may have been deleted."
-          action={
-            <Button variant="outline" onClick={() => navigate('/flashcards')}>
-              Go to Flashcards
-            </Button>
-          }
-        />
-      </div>
-    )
-  }
-
-  const stateCounts = {
-    new: deck.new_cards,
-    learning: deck.learning_cards,
-    review: deck.review_cards,
-  }
-  const attentionCount = cards.filter((c) => c.needs_attention).length
-  // Falls back to all cards once no problem card is left
-  const showAttention = cardFilter === 'attention' && attentionCount > 0
-  const visibleCards = showAttention ? cards.filter((c) => c.needs_attention) : cards
+  const difficult = cards.filter((card) => card.needs_attention)
+  // Back to all cards once no difficult one is left
+  const shown = filter === 'difficult' && difficult.length > 0 ? difficult : cards
+  const studyCount = deckStudyCount(deck)
+  const states = [
+    subjects.find((subject) => subject.id === deck.subject_id)?.title,
+    deck.new_cards > 0 && t.deck.fresh(deck.new_cards),
+    deck.learning_cards > 0 && t.deck.learning(deck.learning_cards),
+    deck.review_cards > 0 && t.deck.review(deck.review_cards),
+  ].filter(Boolean)
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <div className="space-y-3">
-        <Button variant="ghost" size="sm" className="-ml-2 text-muted-foreground hover:text-foreground" asChild>
-          <Link to="/flashcards">
-            <ArrowLeft className="h-4 w-4 mr-1.5" />
-            Flashcard Decks
-          </Link>
-        </Button>
-        <PageHeader
-          title={<span className="break-words">{deck.title}</span>}
-          description={deck.description || undefined}
-          actions={
-            <>
-              {/* P6.1 export/import and P4.3 deck settings live in one menu so
-                  the header fits on phones */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="icon" aria-label="More deck actions">
-                    <MoreHorizontal className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-[12rem]">
-                  <DropdownMenuItem onClick={handleOpenEditDeck}>
-                    <Edit2 className="h-4 w-4 mr-2" />
-                    Edit Deck
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setShowImportDialog(true)}>
-                    <Upload className="h-4 w-4 mr-2" />
-                    Import CSV
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    disabled={exportMutation.isPending}
-                    onClick={() => exportMutation.mutate({ format: 'apkg' })}
-                  >
-                    <Download className="h-4 w-4 mr-2" />
-                    Export Anki deck (.apkg)
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    disabled={exportMutation.isPending}
-                    onClick={() => exportMutation.mutate({ format: 'csv' })}
-                  >
-                    <Download className="h-4 w-4 mr-2" />
-                    Export CSV (.csv)
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button variant="outline" onClick={() => setIsAddingCard(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                Add Card
-              </Button>
-              {/* Practice works with nothing due; it never changes the schedule */}
+    <div>
+      <PageHeader
+        back={{ to: '/flashcards', label: t.nav.flashcards }}
+        title={deck.title}
+        description={
+          <>
+            {states.join(', ')}
+            {deck.description && <span className="mt-1.5 block">{deck.description}</span>}
+          </>
+        }
+        actions={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
               <Button
-                variant="outline"
-                className="border-brand/40 text-brand hover:bg-brand/5 hover:text-brand"
-                disabled={deck.total_cards === 0}
-                onClick={() => setShowPracticeDialog(true)}
+                variant="ghost"
+                size="icon"
+                className="-mr-2.5 text-muted-foreground hover:text-foreground"
+                aria-label={t.deck.more}
               >
-                <Target className="h-4 w-4 mr-2" />
-                Practice
+                <MoreHorizontal className="h-5 w-5" strokeWidth={1.75} />
               </Button>
-              {/* P4.3: honest count — remaining new cards respect today's deck-wide quota */}
-              {deckIsStudiable(deck) ? (
-                <Button asChild>
-                  <Link to={`/flashcards/${deckId}/study`}>
-                    <BookOpen className="h-4 w-4 mr-2" />
-                    Study ({deckStudyCount(deck)})
-                  </Link>
-                </Button>
-              ) : (
-                <Button disabled>
-                  <BookOpen className="h-4 w-4 mr-2" />
-                  Study ({deckStudyCount(deck)})
-                </Button>
-              )}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[12rem]">
+              <DropdownMenuItem onClick={() => setDialog('settings')}>
+                <Pencil className="mr-2 h-4 w-4" />
+                {t.deck.edit}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDialog('subject')}>
+                <FolderOpen className="mr-2 h-4 w-4" />
+                {t.deck.subject}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setDialog('import')}>
+                <Upload className="mr-2 h-4 w-4" />
+                {t.deck.import}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={exportDeck.isPending} onClick={() => exportDeck.mutate('apkg')}>
+                <Download className="mr-2 h-4 w-4" />
+                {t.deck.exportAnki}
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={exportDeck.isPending} onClick={() => exportDeck.mutate('csv')}>
+                <Download className="mr-2 h-4 w-4" />
+                {t.deck.exportCsv}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => setDialog('delete')}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                {t.deck.delete}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      />
+
+      {cards.length === 0 ? (
+        <EmptyState
+          title={t.deck.empty}
+          description={t.deck.emptyText}
+          className="mt-4"
+          action={
+            <>
+              <Button onClick={() => setEditing('new')}>{t.deck.addCardTitle}</Button>
+              <Link to="/flashcards/create" className={textButtonClass}>
+                {t.deck.generate}
+              </Link>
             </>
           }
         />
-      </div>
-
-      {/* Stats in the shared card-state palette */}
-      <dl className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card md:grid-cols-4">
-        <div className="p-5">
-          <dt className="text-sm text-muted-foreground">Total cards</dt>
-          <dd className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{deck.total_cards}</dd>
-        </div>
-        {cardStates.map((state, i) => (
-          <div
-            key={state.key}
-            className={cn(
-              'border-l p-5',
-              i === 1 && 'border-l-0 border-t md:border-l md:border-t-0',
-              i === 2 && 'border-t md:border-t-0'
-            )}
-          >
-            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
-              <span className={cn('h-2 w-2 rounded-full', state.className)} aria-hidden />
-              {state.label}
-            </dt>
-            <dd className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">
-              {stateCounts[state.key]}
-            </dd>
-          </div>
-        ))}
-      </dl>
-
-      {/* Cards List */}
-      <section className="space-y-3">
-        <SectionHeader
-          title="Cards"
-          meta={cards.length}
-          action={
-            attentionCount > 0 && (
-              <div role="radiogroup" aria-label="Show cards" className="inline-flex gap-0.5 rounded-lg bg-muted p-[3px]">
-                {(['all', 'attention'] as const).map((filter) => {
-                  const active = filter === 'attention' ? showAttention : !showAttention
-                  return (
-                    <button
-                      key={filter}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => setCardFilter(filter)}
-                      className={cn(
-                        'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-                        active ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      {filter === 'attention' && <TriangleAlert className="h-3.5 w-3.5 text-warning" aria-hidden />}
-                      {filter === 'all' ? 'All' : 'Needs attention'}
-                      <span className="font-normal tabular-nums text-muted-foreground">
-                        {filter === 'all' ? cards.length : attentionCount}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            )
-          }
-        />
-        {cards.length === 0 ? (
-          <EmptyState
-            icon={Sparkles}
-            title="No cards yet"
-            description="Add cards manually or generate them with AI."
-            action={
-              <Button onClick={() => setIsAddingCard(true)}>
-                <Plus className="h-4 w-4 mr-2" />
-                Add Your First Card
+      ) : (
+        <>
+          <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-1">
+            {studyCount > 0 ? (
+              <Button asChild>
+                <Link to={`/flashcards/${id}/study`}>{t.decks.studyCount(studyCount)}</Link>
               </Button>
-            }
-          />
-        ) : (
-          <List>
-            {visibleCards.map((card) => (
-              <ListRow key={card.id} className="items-start">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-sm font-medium break-words">{card.front}</p>
-                  <p className="line-clamp-2 text-sm text-muted-foreground break-words">{card.back}</p>
-                </div>
-                {card.needs_attention && <NeedsAttentionBadge lapses={card.lapses} className="mt-0.5" />}
-                <span className="mt-0.5 flex shrink-0 items-center gap-1.5 text-xs capitalize text-muted-foreground">
-                  <span className={cn('h-2 w-2 rounded-full', cardStateClass(card.state))} aria-hidden />
-                  {card.state}
-                </span>
-                <RowActions label="Card actions">
-                  <DropdownMenuItem onClick={() => setEditingCard(card)}>
-                    <Edit2 className="h-4 w-4 mr-2" />
-                    Edit
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    className="text-destructive focus:text-destructive"
-                    onClick={() => setDeletingCardId(card.id)}
-                  >
-                    <Trash2 className="h-4 w-4 mr-2" />
-                    Delete
-                  </DropdownMenuItem>
-                </RowActions>
-              </ListRow>
-            ))}
-          </List>
-        )}
-      </section>
-
-      <PracticeDialog
-        deckIds={[deck.id]}
-        open={showPracticeDialog}
-        onOpenChange={setShowPracticeDialog}
-      />
-
-      {/* Add Card Dialog */}
-      <Dialog open={isAddingCard} onOpenChange={setIsAddingCard}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add New Card</DialogTitle>
-            <DialogDescription>Create a new flashcard for this deck</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="front">Front (Question)</Label>
-              <Textarea
-                id="front"
-                value={newCard.front}
-                onChange={(e) => setNewCard({ ...newCard, front: e.target.value })}
-                placeholder="Enter the question or prompt..."
-                rows={3}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="back">Back (Answer)</Label>
-              <Textarea
-                id="back"
-                value={newCard.back}
-                onChange={(e) => setNewCard({ ...newCard, back: e.target.value })}
-                placeholder="Enter the answer..."
-                rows={3}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddingCard(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={handleCreateCard}
-              disabled={!newCard.front.trim() || !newCard.back.trim() || createCardMutation.isPending}
-            >
-              {createCardMutation.isPending ? 'Adding...' : 'Add Card'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Card Dialog */}
-      <Dialog open={editingCard !== null} onOpenChange={() => setEditingCard(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Card</DialogTitle>
-            <DialogDescription>Update the flashcard content</DialogDescription>
-          </DialogHeader>
-          {editingCard && (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="edit-front">Front (Question)</Label>
-                <Textarea
-                  id="edit-front"
-                  value={editingCard.front}
-                  onChange={(e) => setEditingCard({ ...editingCard, front: e.target.value })}
-                  rows={3}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-back">Back (Answer)</Label>
-                <Textarea
-                  id="edit-back"
-                  value={editingCard.back}
-                  onChange={(e) => setEditingCard({ ...editingCard, back: e.target.value })}
-                  rows={3}
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setEditingCard(null)}>
-              Cancel
-            </Button>
-            <Button onClick={handleUpdateCard} disabled={updateCardMutation.isPending}>
-              {updateCardMutation.isPending ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* P4.3: Edit Deck Dialog — title, description, daily new-card limit, new-card order */}
-      <Dialog open={isEditingDeck} onOpenChange={setIsEditingDeck}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Edit Deck</DialogTitle>
-            <DialogDescription>
-              Change the deck's title, description and how new cards are
-              introduced.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="deck-title">Title</Label>
-              <Input
-                id="deck-title"
-                value={deckForm.title}
-                onChange={(e) => setDeckForm((prev) => ({ ...prev, title: e.target.value }))}
-                maxLength={255}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="deck-description">Description</Label>
-              <Textarea
-                id="deck-description"
-                value={deckForm.description}
-                onChange={(e) =>
-                  setDeckForm((prev) => ({ ...prev, description: e.target.value }))
-                }
-                rows={3}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="deck-new-cards">New cards per day</Label>
-              <Input
-                id="deck-new-cards"
-                type="number"
-                min={1}
-                max={100}
-                value={deckForm.new_cards_per_day}
-                onChange={(e) =>
-                  setDeckForm((prev) => ({
-                    ...prev,
-                    new_cards_per_day: Math.max(1, Math.min(100, Number(e.target.value) || 1)),
-                  }))
-                }
-              />
-              <p className="text-xs text-muted-foreground">
-                How many unseen cards a day of studying may introduce (1–100).
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="deck-new-card-order">Order of new cards</Label>
-              <Select
-                value={deckForm.new_card_order}
-                onValueChange={(v) =>
-                  setDeckForm((prev) => ({ ...prev, new_card_order: v as NewCardOrder }))
-                }
-              >
-                <SelectTrigger id="deck-new-card-order">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="created">Oldest first</SelectItem>
-                  <SelectItem value="random">Random</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditingDeck(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => updateDeckMutation.mutate(deckForm)}
-              disabled={updateDeckMutation.isPending || !deckForm.title.trim()}
-            >
-              {updateDeckMutation.isPending ? 'Saving...' : 'Save Changes'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Card Dialog */}
-      <Dialog open={deletingCardId !== null} onOpenChange={() => setDeletingCardId(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Card</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete this card? This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingCardId(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDeleteCard}
-              disabled={deleteCardMutation.isPending}
-            >
-              {deleteCardMutation.isPending ? 'Deleting...' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* P6.1: CSV Import Dialog */}
-      <Dialog open={showImportDialog} onOpenChange={setShowImportDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Import Cards from CSV</DialogTitle>
-            <DialogDescription>
-              Upload a CSV with the columns <code>front</code>, <code>back</code> and{' '}
-              <code>state</code> (state is ignored — imported cards start as new). Rows without
-              front and back are skipped.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
-            />
-            {importFile && (
-              <p className="text-sm text-muted-foreground">
-                {importFile.name} ({(importFile.size / 1024).toFixed(1)} kB)
-              </p>
+            ) : (
+              <span className="text-muted-foreground">{t.decks.nothingDue}</span>
             )}
+            {/* Works with nothing due; never changes the schedule */}
+            <button type="button" className={textButtonClass} onClick={() => setDialog('practice')}>
+              {t.deck.practice}
+            </button>
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowImportDialog(false)}>
-              Cancel
-            </Button>
-            <Button
-              onClick={() => importFile && importMutation.mutate(importFile)}
-              disabled={!importFile || importMutation.isPending}
+
+          <div className="mt-8 flex items-center justify-between gap-4">
+            {difficult.length > 0 ? (
+              <Choices
+                label={t.deck.showCards}
+                options={[
+                  { value: 'all', label: t.count.cards(cards.length) },
+                  { value: 'difficult', label: t.deck.difficult(difficult.length) },
+                ]}
+                value={shown === cards ? 'all' : 'difficult'}
+                onChange={setFilter}
+              />
+            ) : (
+              <h2 className="text-base font-semibold tracking-normal">{t.count.cards(cards.length)}</h2>
+            )}
+            <button
+              type="button"
+              className={textButtonClass}
+              aria-label={t.deck.addCardTitle}
+              onClick={() => setEditing('new')}
             >
-              {importMutation.isPending ? 'Importing...' : 'Import'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+              <Plus className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden />
+              {t.deck.addCard}
+            </button>
+          </div>
+          <ul className="mt-1">
+            {shown.map((card) => (
+              <li key={card.id}>
+                <button
+                  type="button"
+                  onClick={() => setEditing(card)}
+                  className="block w-full rounded-md py-2.5 text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <span className="block font-medium [overflow-wrap:anywhere]">{card.front}</span>
+                  <span className="mt-0.5 line-clamp-2 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+                    {card.back}
+                  </span>
+                  {card.needs_attention && (
+                    <span className="mt-0.5 block text-[13px] leading-5 text-warning">
+                      {t.card.forgotten(card.lapses)}
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {editing && (
+        <CardDialog deckId={id} card={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />
+      )}
+      <PracticeDialog deckIds={[id]} open={dialog === 'practice'} onOpenChange={(open) => !open && closeDialog()} />
+      <AssignSubjectDialog
+        target={
+          dialog === 'subject' ? { kind: 'deck', id, title: deck.title, subjectId: deck.subject_id } : null
+        }
+        subjects={subjects}
+        onClose={closeDialog}
+      />
+      {dialog === 'settings' && <DeckSettings deck={deck} onClose={closeDialog} />}
+      {dialog === 'import' && <ImportCards deckId={id} onClose={closeDialog} />}
+      <ConfirmDialog
+        open={dialog === 'delete'}
+        title={t.deck.deleteTitle(deck.title)}
+        text={t.deck.deleteText}
+        action={t.deck.delete}
+        pending={deleteDeck.isPending}
+        onConfirm={() => deleteDeck.mutate()}
+        onClose={closeDialog}
+      />
     </div>
   )
 }
 
+/** Title, description and how new cards are introduced. */
+function DeckSettings({ deck, onClose }: { deck: FlashcardDeckWithStats; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const [form, setForm] = useState({
+    title: deck.title,
+    description: deck.description ?? '',
+    new_cards_per_day: deck.new_cards_per_day,
+    new_card_order: deck.new_card_order,
+  })
+  const save = useMutation({
+    mutationFn: () => flashcardsApi.updateDeck(deck.id, form),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deck.id) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
+      onClose()
+    },
+    onError: (err) => toast.error(err.message || t.deck.settingsFailed),
+  })
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent aria-describedby="">
+        <DialogHeader>
+          <DialogTitle>{t.deck.settingsTitle}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="deck-title">{t.deck.name}</Label>
+            <Input
+              id="deck-title"
+              value={form.title}
+              onChange={(event) => setForm({ ...form, title: event.target.value })}
+              maxLength={255}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="deck-description">{t.deck.description}</Label>
+            <Textarea
+              id="deck-description"
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+              rows={3}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="deck-new-cards">{t.deck.newPerDay}</Label>
+            <Input
+              id="deck-new-cards"
+              type="number"
+              min={1}
+              max={100}
+              value={form.new_cards_per_day}
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  new_cards_per_day: Math.max(1, Math.min(100, Number(event.target.value) || 1)),
+                })
+              }
+            />
+            <p className="text-[13px] text-muted-foreground">{t.deck.newPerDayHint}</p>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="deck-new-card-order">{t.deck.order}</Label>
+            <Select
+              value={form.new_card_order}
+              onValueChange={(value) => setForm({ ...form, new_card_order: value as NewCardOrder })}
+            >
+              <SelectTrigger id="deck-new-card-order">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="created">{t.deck.orderOldest}</SelectItem>
+                <SelectItem value="random">{t.deck.orderRandom}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button onClick={() => save.mutate()} disabled={save.isPending || !form.title.trim()}>
+            {save.isPending ? t.saving : t.save}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ImportCards({ deckId, onClose }: { deckId: number; onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const [file, setFile] = useState<File | null>(null)
+  const importCards = useMutation({
+    mutationFn: (csv: File) => flashcardsApi.importCards(deckId, csv),
+    onSuccess: (result) => {
+      toast.success(t.deck.imported(result.cards_imported, result.rows_skipped))
+      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDeck(deckId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardCards(deckId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.flashcardDecks })
+      onClose()
+    },
+    onError: (err) => toast.error(err.message || t.deck.importFailed),
+  })
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t.deck.importTitle}</DialogTitle>
+          <DialogDescription>{t.deck.importText}</DialogDescription>
+        </DialogHeader>
+        <Input
+          type="file"
+          accept=".csv,text/csv"
+          aria-label={t.deck.importTitle}
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+        />
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            {t.cancel}
+          </Button>
+          <Button onClick={() => file && importCards.mutate(file)} disabled={!file || importCards.isPending}>
+            {importCards.isPending ? t.deck.importing : t.deck.importAction}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

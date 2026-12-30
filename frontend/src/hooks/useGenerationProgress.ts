@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from '@/lib/i18n'
 import { generationApi, type GenerationProgress } from '@/services/api'
 
 const POLL_INTERVAL_MS = 1500
@@ -51,7 +52,7 @@ export function useGenerationProgress() {
       await generationApi.cancel(token)
       // The server aborts cooperatively at the next batch boundary. Reflect
       // the accepted request immediately instead of leaving a stale spinner.
-      setProgress({ status: 'cancelled', message: 'Cancellation requested' })
+      setProgress({ status: 'cancelled' })
       stopPolling()
       activeTokenRef.current = null
       return true
@@ -79,10 +80,10 @@ export function describeProgress(p: GenerationProgress | null): string | null {
   if (!p) return null
   if (p.status !== 'running') return null
   if (p.batch !== undefined && p.batches_total) {
-    return `Batch ${p.batch} of ${p.batches_total} — ${p.done ?? 0} questions done`
+    return t.create.batch(p.batch, p.batches_total, p.done ?? 0)
   }
   if (p.done !== undefined && p.total) {
-    return `${p.done} of ${p.total} questions done`
+    return t.create.progress(p.done, p.total)
   }
-  return p.message ?? 'Generating…'
+  return t.create.generating
 }

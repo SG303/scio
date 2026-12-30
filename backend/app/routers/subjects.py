@@ -8,12 +8,13 @@ with shared configuration and centralized management.
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.errors import ApiError, api_error
 from app.models import (
     AIModel,
     Document,
@@ -158,9 +159,9 @@ async def create_subject(subject_data: SubjectCreate, db: AsyncSession = Depends
         result = await db.execute(select(AIModel).where(AIModel.id == subject_data.ai_model_id))
         ai_model = result.scalar_one_or_none()
         if not ai_model:
-            raise HTTPException(status_code=404, detail="AI model not found")
+            raise ApiError(404, "model_not_found", "AI model not found")
         if not ai_model.is_enabled:
-            raise HTTPException(status_code=400, detail="AI model is not enabled")
+            raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     # Validate documents if provided
     if subject_data.document_ids:
@@ -170,7 +171,7 @@ async def create_subject(subject_data: SubjectCreate, db: AsyncSession = Depends
         found_ids = set(row[0] for row in result.fetchall())
         missing_ids = set(subject_data.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     subject = Subject(**subject_data.model_dump())
     db.add(subject)
@@ -189,7 +190,7 @@ async def get_subject(subject_id: int, db: AsyncSession = Depends(get_db)):
     subject = result.scalar_one_or_none()
 
     if not subject:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
     # Get test configs with their tests
     test_result = await db.execute(
@@ -308,16 +309,16 @@ async def update_subject(
     subject = result.scalar_one_or_none()
 
     if not subject:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
     # Validate AI model if being updated
     if subject_data.ai_model_id is not None and subject_data.ai_model_id:
         result = await db.execute(select(AIModel).where(AIModel.id == subject_data.ai_model_id))
         ai_model = result.scalar_one_or_none()
         if not ai_model:
-            raise HTTPException(status_code=404, detail="AI model not found")
+            raise ApiError(404, "model_not_found", "AI model not found")
         if not ai_model.is_enabled:
-            raise HTTPException(status_code=400, detail="AI model is not enabled")
+            raise ApiError(400, "model_disabled", "AI model is not enabled")
 
     # Validate documents if being updated
     if subject_data.document_ids is not None and subject_data.document_ids:
@@ -327,7 +328,7 @@ async def update_subject(
         found_ids = set(row[0] for row in result.fetchall())
         missing_ids = set(subject_data.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     update_data = subject_data.model_dump(exclude_unset=True)
     for key, value in update_data.items():
@@ -348,7 +349,7 @@ async def delete_subject(
     subject = result.scalar_one_or_none()
 
     if not subject:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
     # Lecture notes cannot exist without their subject and are never
     # deleted implicitly — the user deletes them one by one first.
@@ -358,9 +359,11 @@ async def delete_subject(
         )
     ).scalar_one()
     if lecture_count:
-        raise HTTPException(
-            status_code=409,
-            detail=f"This subject still has {lecture_count} lecture(s). Delete them first.",
+        raise ApiError(
+            409,
+            "subject_has_lectures",
+            f"This subject still has {lecture_count} lecture(s). Delete them first.",
+            count=lecture_count,
         )
 
     if cascade:
@@ -426,14 +429,15 @@ async def generate_test_in_subject(
     subject = result.scalar_one_or_none()
 
     if not subject:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
     # Determine AI model (request override > subject default > global default)
     ai_model_id = await resolve_ai_model_id(db, request.ai_model_id, subject.ai_model_id)
     if not ai_model_id:
-        raise HTTPException(
-            status_code=400,
-            detail="No AI model specified. Choose one or set a default model in Settings.",
+        raise ApiError(
+            400,
+            "model_missing",
+            "No AI model specified. Choose one or set a default model in Settings.",
         )
     # Output language (request override > subject default; None = auto)
     language = clean_language(request.language) or subject.language
@@ -442,7 +446,7 @@ async def generate_test_in_subject(
     ai_model = result.scalar_one_or_none()
 
     if not ai_model or not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model not available")
+        raise ApiError(400, "model_unavailable", "AI model not available")
 
     # Determine documents (request override > subject default)
     document_ids = (
@@ -457,7 +461,7 @@ async def generate_test_in_subject(
         found_ids = {d.id for d in documents}
         missing_ids = set(document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     # Get existing questions from this subject to avoid duplicates
     # (read before the AI call — does not depend on the config created below)
@@ -478,10 +482,10 @@ async def generate_test_in_subject(
         )
     except ValueError as e:
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to generate test: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate test: {str(e)}")
     except Exception as e:
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to generate test. Please try again.")
+        raise ApiError(500, "generation_failed", "Failed to generate test. Please try again.")
 
     # Create test config linked to subject
     test_config = TestConfig(
@@ -533,14 +537,15 @@ async def generate_flashcards_in_subject(
     subject = result.scalar_one_or_none()
 
     if not subject:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
     # Determine AI model (request override > subject default > global default)
     ai_model_id = await resolve_ai_model_id(db, request.ai_model_id, subject.ai_model_id)
     if not ai_model_id:
-        raise HTTPException(
-            status_code=400,
-            detail="No AI model specified. Choose one or set a default model in Settings.",
+        raise ApiError(
+            400,
+            "model_missing",
+            "No AI model specified. Choose one or set a default model in Settings.",
         )
     # Output language (request override > subject default; None = auto)
     language = clean_language(request.language) or subject.language
@@ -549,7 +554,7 @@ async def generate_flashcards_in_subject(
     ai_model = result.scalar_one_or_none()
 
     if not ai_model or not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model not available")
+        raise ApiError(400, "model_unavailable", "AI model not available")
 
     # Determine documents (request override > subject default)
     document_ids = (
@@ -564,7 +569,7 @@ async def generate_flashcards_in_subject(
         found_ids = {d.id for d in documents}
         missing_ids = set(document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     # Get existing card fronts from this subject to avoid duplicates
     # (read before the AI call — does not depend on the deck created below)
@@ -584,12 +589,10 @@ async def generate_flashcards_in_subject(
         )
     except ValueError as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to generate flashcards: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate flashcards: {str(e)}")
     except Exception as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(
-            status_code=500, detail="Failed to generate flashcards. Please try again."
-        )
+        raise ApiError(500, "generation_failed", "Failed to generate flashcards. Please try again.")
 
     # Create deck linked to subject
     deck = FlashcardDeck(
@@ -645,7 +648,7 @@ async def add_questions_to_test_config(
     result = await db.execute(select(Subject).where(Subject.id == subject_id))
     subject = result.scalar_one_or_none()
     if not subject:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
     # Get test config
     result = await db.execute(
@@ -656,7 +659,7 @@ async def add_questions_to_test_config(
     test_config = result.scalar_one_or_none()
 
     if not test_config:
-        raise HTTPException(status_code=404, detail="Test config not found in this subject")
+        raise ApiError(404, "test_not_found", "Test config not found in this subject")
 
     # Determine AI model
     ai_model_id = request.ai_model_id or test_config.ai_model_id
@@ -664,7 +667,7 @@ async def add_questions_to_test_config(
     ai_model = result.scalar_one_or_none()
 
     if not ai_model or not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model not available")
+        raise ApiError(400, "model_unavailable", "AI model not available")
 
     # Get documents
     documents = []
@@ -676,7 +679,7 @@ async def add_questions_to_test_config(
         found_ids = {d.id for d in documents}
         missing_ids = set(test_config.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     # Get ALL existing questions from this config to avoid duplicates
     existing_result = await db.execute(
@@ -701,12 +704,10 @@ async def add_questions_to_test_config(
         )
     except ValueError as e:
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to generate questions: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate questions: {str(e)}")
     except Exception as e:
         logger.error(f"Failed to generate test questions: {str(e)}", exc_info=True)
-        raise HTTPException(
-            status_code=500, detail="Failed to generate questions. Please try again."
-        )
+        raise ApiError(500, "generation_failed", "Failed to generate questions. Please try again.")
 
     # Create new test with the new questions
     test = Test(config_id=test_config.id, status="generated", total_questions=len(questions_data))
@@ -740,7 +741,7 @@ async def add_cards_to_deck(
     result = await db.execute(select(Subject).where(Subject.id == subject_id))
     subject = result.scalar_one_or_none()
     if not subject:
-        raise HTTPException(status_code=404, detail="Subject not found")
+        raise ApiError(404, "subject_not_found", "Subject not found")
 
     # Get deck
     result = await db.execute(
@@ -751,23 +752,24 @@ async def add_cards_to_deck(
     deck = result.scalar_one_or_none()
 
     if not deck:
-        raise HTTPException(status_code=404, detail="Deck not found in this subject")
+        raise ApiError(404, "deck_not_found", "Deck not found in this subject")
 
     # Determine AI model
     ai_model_id = await resolve_ai_model_id(
         db, request.ai_model_id, deck.ai_model_id, subject.ai_model_id
     )
     if not ai_model_id:
-        raise HTTPException(
-            status_code=400,
-            detail="No AI model specified. Choose one or set a default model in Settings.",
+        raise ApiError(
+            400,
+            "model_missing",
+            "No AI model specified. Choose one or set a default model in Settings.",
         )
 
     result = await db.execute(select(AIModel).where(AIModel.id == ai_model_id))
     ai_model = result.scalar_one_or_none()
 
     if not ai_model or not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model not available")
+        raise ApiError(400, "model_unavailable", "AI model not available")
 
     # Get documents
     documents = []
@@ -779,7 +781,7 @@ async def add_cards_to_deck(
         found_ids = {d.id for d in documents}
         missing_ids = set(deck.document_ids) - found_ids
         if missing_ids:
-            raise HTTPException(status_code=404, detail=f"Document(s) not found: {missing_ids}")
+            raise ApiError(404, "document_not_found", f"Document(s) not found: {missing_ids}")
 
     # Get existing card fronts to avoid duplicates
     existing_result = await db.execute(select(Flashcard.front).where(Flashcard.deck_id == deck_id))
@@ -799,10 +801,10 @@ async def add_cards_to_deck(
         )
     except ValueError as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail=f"Failed to generate cards: {str(e)}")
+        raise api_error(500, e, "generation_failed", f"Failed to generate cards: {str(e)}")
     except Exception as e:
         logger.error(f"Failed to generate flashcards: {str(e)}", exc_info=True)
-        raise HTTPException(status_code=500, detail="Failed to generate cards. Please try again.")
+        raise ApiError(500, "generation_failed", "Failed to generate cards. Please try again.")
 
     # Create flashcard records
     created_cards = []

@@ -3,6 +3,7 @@ import { SignInForm } from '@/components/auth/SignInForm'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { usePendingReviews } from '@/hooks/usePendingReviews'
+import { t } from '@/lib/i18n'
 import { gate, knownUsername, useGate } from '@/lib/session'
 
 /**
@@ -44,7 +45,7 @@ export function SessionSheet() {
   return (
     <Dialog open={asking} onOpenChange={(open) => !open && gate.later()}>
       <DialogContent
-        className="bottom-0 top-auto z-[70] translate-y-0 rounded-t-[20px] bg-popover pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:bottom-auto sm:top-1/2 sm:max-w-md sm:-translate-y-1/2 sm:rounded-[20px]"
+        className="z-[70] sm:max-w-md"
         onOpenAutoFocus={(event) => {
           if (!knownUsername()) return
           event.preventDefault()
@@ -53,17 +54,14 @@ export function SessionSheet() {
         onInteractOutside={(event) => event.preventDefault()}
       >
         <DialogHeader className="text-left">
-          <DialogTitle>Please sign in again</DialogTitle>
+          <DialogTitle>{t.session.again}</DialogTitle>
           <DialogDescription>
-            Your sign-in has expired.{' '}
-            {pending > 0
-              ? `${pending} rating${pending === 1 ? ' is' : 's are'} safe on this device and will be sent afterwards.`
-              : 'What you were doing stays as it is.'}
+            {t.session.expired} {pending > 0 ? t.session.safe(pending) : t.session.stays}
           </DialogDescription>
         </DialogHeader>
         <SignInForm username={knownUsername()} passwordRef={password}>
           <Button type="button" variant="ghost" className="h-11 text-muted-foreground" onClick={() => gate.later()}>
-            Later
+            {t.session.later}
           </Button>
         </SignInForm>
       </DialogContent>

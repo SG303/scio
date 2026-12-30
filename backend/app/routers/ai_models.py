@@ -1,11 +1,12 @@
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.errors import ApiError
 from app.models import AIModel, FlashcardDeck, Subject, TestConfig
 from app.schemas.ai_model import AIModelCreate, AIModelResponse, AIModelUpdate
 from app.services import chatgpt_plan
@@ -303,7 +304,7 @@ async def get_model(model_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(AIModel).where(AIModel.id == model_id))
     model = result.scalar_one_or_none()
     if not model:
-        raise HTTPException(status_code=404, detail="Model not found")
+        raise ApiError(404, "model_not_found", "Model not found")
 
     # Fetch OpenRouter data
     openrouter_data = await fetch_openrouter_models()
@@ -339,7 +340,7 @@ async def create_model(model: AIModelCreate, db: AsyncSession = Depends(get_db))
     # Check if model with same openrouter_id exists
     result = await db.execute(select(AIModel).where(AIModel.openrouter_id == model.openrouter_id))
     if result.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail="Model with this OpenRouter ID already exists")
+        raise ApiError(400, "model_exists", "Model with this OpenRouter ID already exists")
 
     db_model = AIModel(**model.model_dump())
     db.add(db_model)
@@ -354,7 +355,7 @@ async def update_model(model_id: int, model: AIModelUpdate, db: AsyncSession = D
     result = await db.execute(select(AIModel).where(AIModel.id == model_id))
     db_model = result.scalar_one_or_none()
     if not db_model:
-        raise HTTPException(status_code=404, detail="Model not found")
+        raise ApiError(404, "model_not_found", "Model not found")
 
     update_data = model.model_dump(exclude_unset=True)
     for key, value in update_data.items():
@@ -375,9 +376,10 @@ async def delete_model(model_id: int, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(AIModel).where(AIModel.id == model_id))
     db_model = result.scalar_one_or_none()
     if not db_model:
-        raise HTTPException(status_code=404, detail="Model not found")
+        raise ApiError(404, "model_not_found", "Model not found")
 
     references = []
+    in_use: dict[str, object] = {}
     for label, model_cls in (
         ("test config", TestConfig),
         ("flashcard deck", FlashcardDeck),
@@ -389,17 +391,21 @@ async def delete_model(model_id: int, db: AsyncSession = Depends(get_db)):
         count = count_result.scalar() or 0
         if count > 0:
             references.append(f"{count} {label}{'s' if count != 1 else ''}")
+            in_use[label.split()[-1]] = count
 
     if await get_default_ai_model_id(db) == model_id:
         references.append("the global default model setting")
+        in_use["default"] = True
 
     if references:
-        raise HTTPException(
-            status_code=409,
-            detail=(
+        raise ApiError(
+            409,
+            "model_in_use",
+            (
                 f"Model is still referenced by {', '.join(references)}. "
                 "Reassign or delete those first."
             ),
+            **in_use,
         )
 
     await db.delete(db_model)

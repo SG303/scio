@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import AuthSession, User, utc_now
+from app.models import AuthSession, Setting, User, utc_now
 from app.services.passwords import (
     PASSWORD_MAX,
     PASSWORD_MIN,
@@ -24,6 +24,7 @@ from app.services.passwords import (
     verify_password,
 )
 from app.services.setup_code import SetupCode
+from app.services.startup import LANGUAGE_KEY
 from app.services.study_day import as_utc
 
 logger = logging.getLogger(__name__)
@@ -43,11 +44,12 @@ attempts = Attempts()
 class AuthError(Exception):
     """An answer with a code for the UI, next to the message."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(self, status: int, code: str, message: str, **params: object) -> None:
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.params = params
 
 
 @dataclass(frozen=True)
@@ -74,11 +76,17 @@ def _normalize_username(username: str) -> str:
 def _check_password(password: str) -> None:
     if len(password) < PASSWORD_MIN:
         raise AuthError(
-            400, "invalid_password", f"The password needs at least {PASSWORD_MIN} characters."
+            400,
+            "invalid_password",
+            f"The password needs at least {PASSWORD_MIN} characters.",
+            min=PASSWORD_MIN,
         )
     if len(password) > PASSWORD_MAX:
         raise AuthError(
-            400, "invalid_password", f"The password can have at most {PASSWORD_MAX} characters."
+            400,
+            "invalid_password",
+            f"The password can have at most {PASSWORD_MAX} characters.",
+            max=PASSWORD_MAX,
         )
 
 
@@ -86,7 +94,10 @@ def _take_attempt(keys: list[str]) -> None:
     wait = attempts.take(keys)
     if wait:
         raise AuthError(
-            429, "too_many_attempts", f"Too many wrong attempts. Try again in {wait} seconds."
+            429,
+            "too_many_attempts",
+            f"Too many wrong attempts. Try again in {wait} seconds.",
+            seconds=wait,
         )
 
 
@@ -105,17 +116,18 @@ async def prepare_setup(db: AsyncSession, database_path: str) -> None:
 
 async def describe(db: AsyncSession, signed_in: SignedIn | None) -> dict:
     """What the UI needs to know, see schemas.auth.SessionInfo."""
+    language = await db.scalar(select(Setting.value).where(Setting.key == LANGUAGE_KEY))
+    info = {"required": SIGN_IN_REQUIRED, "default_language": language or None}
     if signed_in is None:
-        state = "signed_out" if await _user(db) else "setup"
-        return {"state": state, "required": SIGN_IN_REQUIRED}
+        return {**info, "state": "signed_out" if await _user(db) else "setup"}
     others = await db.scalar(
         select(func.count())
         .select_from(AuthSession)
         .where(AuthSession.id != signed_in.session_id, AuthSession.expires_at > utc_now())
     )
     return {
+        **info,
         "state": "signed_in",
-        "required": SIGN_IN_REQUIRED,
         "username": signed_in.username,
         "other_sessions": others,
     }

@@ -2,29 +2,29 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { AuthField } from '@/components/auth/AuthField'
-import { List, ListRow } from '@/components/List'
-import { SectionHeader } from '@/components/PageHeader'
+import { List, ListRow, textButtonClass } from '@/components/List'
 import { QueryState } from '@/components/QueryState'
 import { toast } from '@/components/Toaster'
 import { Button } from '@/components/ui/button'
 import { copyText } from '@/lib/clipboard'
 import { queryKeys } from '@/lib/constants'
-import { formatDate } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { formatDay, formatTime } from '@/lib/utils'
 import { ApiError, apiKeysApi } from '@/services/api'
 import type { ApiKey } from '@/types'
 
 const MINUTE = 60_000
 
 function lastUsed({ last_used_at }: ApiKey): string {
-  if (!last_used_at) return 'Never used'
+  if (!last_used_at) return t.keys.neverUsed
   const minutes = Math.floor((Date.now() - new Date(last_used_at).getTime()) / MINUTE)
-  if (minutes < 2) return 'Used just now'
-  if (minutes < 60) return `Used ${minutes} minutes ago`
-  return `Last used ${formatDate(last_used_at)}`
+  if (minutes < 2) return t.keys.usedNow
+  if (minutes < 60) return t.keys.usedMinutes(minutes)
+  return t.keys.usedAt(`${formatDay(last_used_at)}, ${formatTime(last_used_at)}`)
 }
 
 const failure = (err: unknown) =>
-  toast.error(err instanceof ApiError ? err.message : 'Scio cannot be reached. Check your connection and try again.')
+  toast.error(err instanceof ApiError ? err.message : t.unreachable)
 
 /** Keys for other programs, one per program. */
 export function ApiKeys() {
@@ -42,7 +42,7 @@ export function ApiKeys() {
 
   const revoke = useMutation({
     mutationFn: (key: ApiKey) => apiKeysApi.revoke(key.id),
-    onSuccess: (_, key) => toast.success(`Key "${key.name}" revoked.`),
+    onSuccess: (_, key) => toast.success(t.keys.revoked(key.name)),
     onError: failure,
     onSettled: () => {
       setRevoking(null)
@@ -51,27 +51,8 @@ export function ApiKeys() {
   })
 
   return (
-    <section className="max-w-xl space-y-4">
-      <div className="space-y-1">
-        <SectionHeader
-          title="API keys"
-          meta={keys?.length || undefined}
-          action={
-            !adding &&
-            !created &&
-            keys && (
-              <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-                <Plus className="mr-1.5 h-4 w-4" />
-                New key
-              </Button>
-            )
-          }
-        />
-        <p className="text-sm text-muted-foreground">
-          For other programs, one key each. They can read your subjects, decks, study status and lecture notes,
-          and change nothing.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <p className="max-w-[55ch] text-[13px] text-muted-foreground">{t.keys.text}</p>
 
       {created && <CreatedKey name={created.name} value={created.key} onDone={() => setCreated(null)} />}
       {adding && (
@@ -94,18 +75,18 @@ export function ApiKeys() {
             {keys.map((key) => (
               <ListRow key={key.id} className="flex-wrap">
                 <div className="min-w-0 flex-1">
-                  <h3 className="truncate text-sm font-medium">{key.name}</h3>
-                  <p className="text-xs text-muted-foreground">
-                    {revoking === key.id ? 'The program loses access at once. This cannot be undone.' : lastUsed(key)}
+                  <h3 className="text-base font-medium tracking-normal [overflow-wrap:anywhere]">{key.name}</h3>
+                  <p className="text-[13px] text-muted-foreground">
+                    {revoking === key.id ? t.keys.revokeText : lastUsed(key)}
                   </p>
                 </div>
                 {revoking === key.id ? (
                   <div className="flex gap-2">
                     <Button size="sm" variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(key)}>
-                      Revoke
+                      {t.keys.revoke}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => setRevoking(null)}>
-                      Keep
+                      {t.keys.keep}
                     </Button>
                   </div>
                 ) : (
@@ -113,10 +94,10 @@ export function ApiKeys() {
                     size="sm"
                     variant="outline"
                     className="text-destructive hover:text-destructive"
-                    aria-label={`Revoke ${key.name}`}
+                    aria-label={t.keys.revokeName(key.name)}
                     onClick={() => setRevoking(key.id)}
                   >
-                    Revoke
+                    {t.keys.revoke}
                   </Button>
                 )}
               </ListRow>
@@ -124,7 +105,14 @@ export function ApiKeys() {
           </List>
         )
       )}
-    </section>
+
+      {!adding && !created && keys && (
+        <button type="button" className={textButtonClass} onClick={() => setAdding(true)}>
+          <Plus className="h-4 w-4" aria-hidden />
+          {t.keys.add}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -138,7 +126,7 @@ function NewKey({ onCreated, onCancel }: { onCreated: (key: { name: string; key:
   return (
     <form onSubmit={submit} className="max-w-sm space-y-4">
       <AuthField
-        label="For which program?"
+        label={t.keys.forWhat}
         name="key-name"
         placeholder="life-hub"
         autoComplete="off"
@@ -149,10 +137,10 @@ function NewKey({ onCreated, onCancel }: { onCreated: (key: { name: string; key:
       />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={create.isPending || !name.trim()}>
-          Create key
+          {t.keys.create}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          Cancel
+          {t.cancel}
         </Button>
       </div>
     </form>
@@ -162,23 +150,23 @@ function NewKey({ onCreated, onCancel }: { onCreated: (key: { name: string; key:
 function CreatedKey({ name, value, onDone }: { name: string; value: string; onDone: () => void }) {
   const [copied, setCopied] = useState<boolean | null>(null)
   return (
-    <div className="space-y-3 rounded-lg border p-4">
+    <div className="max-w-md space-y-3">
       <div>
-        <h3 className="text-sm font-semibold">Key &quot;{name}&quot;</h3>
-        <p className="text-sm text-muted-foreground">Copy it now. It is shown only this once.</p>
+        <h3 className="text-sm font-semibold">{t.keys.newKey(name)}</h3>
+        <p className="text-sm text-muted-foreground">{t.keys.copyNow}</p>
       </div>
       <p data-testid="new-key" className="select-all break-all rounded-md bg-muted px-3 py-2 text-sm">
         {value}
       </p>
       {copied === false && (
         <p role="alert" className="text-sm text-destructive">
-          Copying does not work here. Select the key and copy it by hand.
+          {t.keys.copyFailed}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button onClick={async () => setCopied(await copyText(value))}>{copied ? 'Copied' : 'Copy'}</Button>
+        <Button onClick={async () => setCopied(await copyText(value))}>{copied ? t.keys.copied : t.keys.copy}</Button>
         <Button variant="ghost" onClick={onDone}>
-          Done
+          {t.done}
         </Button>
       </div>
     </div>

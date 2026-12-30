@@ -99,6 +99,8 @@ class TestResponse(BaseModel):
     completed_at: datetime | None = None
     score: int | None = None
     total_questions: int
+    # Only counted in the list, for a test in progress
+    answered_questions: int = 0
     correct_answers: int | None = None
     created_at: datetime
 

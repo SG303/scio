@@ -43,11 +43,11 @@ describe('chapter ranges', () => {
   })
 
   it('reports problems that block the split', () => {
-    expect(chapterDraftError([draft(1, 5, false)], 10, 'page')).toMatch(/at least one/)
-    expect(chapterDraftError([draft(1, NaN)], 10, 'page')).toMatch(/between 1 and 10/)
-    expect(chapterDraftError([draft(1, 11)], 10, 'page')).toMatch(/between 1 and 10/)
-    expect(chapterDraftError([draft(1, 2), draft(2, 2)], 10, 'page')).toMatch(/same page/)
-    expect(chapterDraftError([draft(1, 2, true, ' ')], 10, 'page')).toMatch(/title/)
-    expect(chapterDraftError([draft(1, 2), draft(2, 3, false, '')], 10, 'page')).toBeNull()
+    expect(chapterDraftError([draft(1, 5, false)], 10, true)).toMatch(/at least one/)
+    expect(chapterDraftError([draft(1, NaN)], 10, true)).toMatch(/between 1 and 10/)
+    expect(chapterDraftError([draft(1, 11)], 10, true)).toMatch(/between 1 and 10/)
+    expect(chapterDraftError([draft(1, 2), draft(2, 2)], 10, true)).toMatch(/same page/)
+    expect(chapterDraftError([draft(1, 2, true, ' ')], 10, true)).toMatch(/title/)
+    expect(chapterDraftError([draft(1, 2), draft(2, 3, false, '')], 10, true)).toBeNull()
   })
 })

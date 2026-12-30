@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as ToastPrimitive from '@radix-ui/react-toast'
 import { CheckCircle2, X } from 'lucide-react'
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 // P3.1: global toast helper + Toaster component, built on the already
@@ -46,7 +47,7 @@ export function Toaster() {
   }
 
   return (
-    <ToastPrimitive.Provider swipeDirection="right" duration={5000}>
+    <ToastPrimitive.Provider label={t.page.notifications} swipeDirection="right" duration={5000}>
       {toasts.map((toast) => (
         <ToastPrimitive.Root
           key={toast.id}
@@ -77,7 +78,7 @@ export function Toaster() {
         </ToastPrimitive.Root>
       ))}
       {/* Below nav, toasts sit above the bottom navigation (AppLayout) */}
-      <ToastPrimitive.Viewport className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-0 z-[100] flex max-h-screen w-full max-w-sm flex-col gap-2 p-4 outline-hidden nav:bottom-0" />
+      <ToastPrimitive.Viewport label={`${t.page.notifications} ({hotkey})`} className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-0 z-[100] flex max-h-screen w-full max-w-sm flex-col gap-2 p-4 outline-hidden nav:bottom-0" />
     </ToastPrimitive.Provider>
   )
 }

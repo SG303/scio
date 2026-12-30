@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { calculateFlashcardGenerationTokens, formatDate, parseApiDate } from './utils'
+import { calculateFlashcardGenerationTokens, formatDay, formatTime, parseApiDate } from './utils'
+import { setLanguage } from './i18n'
 
 describe('calculateFlashcardGenerationTokens', () => {
   it('uses a single call for up to 30 cards', () => {
@@ -37,21 +38,22 @@ describe('parseApiDate', () => {
   })
 })
 
-describe('formatDate', () => {
-  // Local rendering of 2026-10-20 20:12 UTC in whatever zone runs the test
-  const expected = new Date(Date.UTC(2026, 9, 20, 20, 12, 21)).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
+describe('dates and times', () => {
+  // Local time of 2026-10-20 20:12 UTC in whatever zone runs the test
+  const instant = new Date(Date.UTC(2026, 9, 20, 20, 12, 21))
+
+  it('read a naive API datetime as UTC, like one with Z', () => {
+    for (const value of ['2026-10-20T20:12:21.484349', '2026-10-20T20:12:21Z']) {
+      expect(formatTime(value)).toBe(formatTime(instant))
+      expect(formatDay(value)).toBe(formatDay(instant))
+    }
   })
 
-  it('renders a naive API datetime as the UTC instant in local time', () => {
-    expect(formatDate('2026-10-20T20:12:21.484349')).toBe(expected)
-  })
-
-  it('renders a Z-suffixed datetime identically', () => {
-    expect(formatDate('2026-10-20T20:12:21Z')).toBe(expected)
+  it('are written the Swiss way in both languages', () => {
+    const noon = new Date(2026, 1, 9, 14, 5)
+    expect([formatDay(noon), formatTime(noon)]).toEqual(['9 Feb 2026', '14:05'])
+    setLanguage('de')
+    expect([formatDay(noon), formatTime(noon)]).toEqual(['09.02.2026', '14:05'])
+    setLanguage('en')
   })
 })

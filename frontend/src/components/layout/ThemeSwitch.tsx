@@ -1,34 +1,18 @@
+import { Choices } from '@/components/Choices'
+import { t } from '@/lib/i18n'
 import { useTheme, type ThemeChoice } from '@/lib/theme'
-import { cn } from '@/lib/utils'
 
-const choices: { value: ThemeChoice; label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-]
+export const themeLabel = (choice: ThemeChoice) => (choice === 'system' ? t.look.likeDevice : t.look[choice])
 
 /** Appearance of this device: like the system, always light or always dark. */
-export function ThemeSwitch({ className }: { className?: string }) {
+export function ThemeSwitch() {
   const { choice, setChoice } = useTheme()
   return (
-    <div role="group" aria-label="Appearance" className={cn('flex', className)}>
-      {choices.map(({ value, label }) => (
-        <button
-          key={value}
-          type="button"
-          aria-pressed={choice === value}
-          onClick={() => setChoice(value)}
-          className={cn(
-            'border-b-[3px] transition-colors',
-            'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
-            choice === value
-              ? 'border-brand font-semibold text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+    <Choices
+      label={t.look.title}
+      options={(['system', 'light', 'dark'] as const).map((value) => ({ value, label: t.look[value] }))}
+      value={choice}
+      onChange={setChoice}
+    />
   )
 }

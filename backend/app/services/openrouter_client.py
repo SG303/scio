@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.errors import UserError
 from app.services import chatgpt_plan, claude_cli
 from app.services.openrouter_key import load_effective_key
 
@@ -47,8 +48,9 @@ async def chat_completion_json(
 
     api_key = await load_effective_key()
     if not api_key:
-        raise ValueError(
-            "OpenRouter API key is not configured. Add it under Settings → AI providers."
+        raise UserError(
+            "openrouter_no_key",
+            "OpenRouter API key is not configured. Add it under Settings → AI providers.",
         )
 
     payload: dict[str, Any] = {
@@ -78,13 +80,16 @@ async def chat_completion_json(
 
         if response.status_code != 200:
             logger.error("OpenRouter API error response: %s", response.text)
-            raise ValueError(f"OpenRouter API error ({response.status_code}): {response.text}")
+            raise UserError(
+                "openrouter_credit" if response.status_code == 402 else "openrouter_error",
+                f"OpenRouter API error ({response.status_code}): {response.text}",
+            )
 
         data = response.json()
 
         if "error" in data:
             logger.error("OpenRouter error: %s", data["error"])
-            raise ValueError(f"OpenRouter error: {data['error']}")
+            raise UserError("openrouter_error", f"OpenRouter error: {data['error']}")
 
         return data["choices"][0]["message"]["content"]
 

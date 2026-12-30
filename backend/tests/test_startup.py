@@ -243,6 +243,20 @@ def test_start_copies_first_then_migrates_and_remembers_the_version(database, ap
     stored = dict(execute(database, "SELECT key, value FROM settings"))
     assert stored[startup.VERSION_KEY] == main.VERSION
     assert startup.COPIED_FOR_KEY not in stored
+    # It was used before there was a choice of language
+    assert stored[startup.LANGUAGE_KEY] == "de"
+
+
+def test_on_a_new_installation_the_browser_decides_the_language(tmp_path, app_on):
+    from fastapi.testclient import TestClient
+
+    database = tmp_path / "scio.db"
+    for _ in range(2):  # it stays like that at the next start
+        with TestClient(app_on(database)) as client:
+            assert client.get("/api/health").status_code == 200
+        assert (
+            dict(execute(database, "SELECT key, value FROM settings"))[startup.LANGUAGE_KEY] == ""
+        )
 
 
 def test_health_is_503_without_a_working_database(tmp_path, app_on):

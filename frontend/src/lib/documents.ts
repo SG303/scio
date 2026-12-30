@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n'
 import type { ChapterRange, Document } from '@/types'
 
 export type DocumentGroup = {
@@ -49,16 +50,16 @@ export function withEnds(drafts: ChapterDraft[], unitCount: number): ChapterDraf
 }
 
 /** First problem that blocks the split, or null. */
-export function chapterDraftError(drafts: ChapterDraft[], unitCount: number, unitLabel: string): string | null {
-  if (!drafts.some((d) => d.included)) return 'Select at least one chapter.'
+export function chapterDraftError(drafts: ChapterDraft[], unitCount: number, pages: boolean): string | null {
+  if (!drafts.some((d) => d.included)) return t.chapters.errorNone
   for (const draft of drafts) {
     if (!Number.isInteger(draft.start) || draft.start < 1 || draft.start > unitCount) {
-      return `Every chapter needs a start ${unitLabel} between 1 and ${unitCount}.`
+      return t.chapters.errorStart(pages, unitCount)
     }
-    if (draft.included && !draft.title.trim()) return 'Every selected chapter needs a title.'
+    if (draft.included && !draft.title.trim()) return t.chapters.errorTitle
   }
   if (new Set(drafts.map((d) => d.start)).size !== drafts.length) {
-    return `Two chapters start on the same ${unitLabel}.`
+    return t.chapters.errorSame(pages)
   }
   return null
 }

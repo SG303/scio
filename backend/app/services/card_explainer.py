@@ -12,6 +12,7 @@ import logging
 from collections.abc import Sequence
 from typing import Any, Literal
 
+from app.errors import UserError
 from app.services import chatgpt_plan, claude_cli
 from app.services.exam_objectives import format_documents
 from app.services.language import clean_language
@@ -149,7 +150,7 @@ def parse_text_field(content: str, key: str) -> str:
         if isinstance(value, str) and value.strip():
             return value.strip()
     logger.warning("AI answer without a usable %r field: %s", key, content[:300])
-    raise ValueError("The AI returned an unreadable answer. Please try again.")
+    raise UserError("ai_unreadable", "The AI returned an unreadable answer. Please try again.")
 
 
 async def explain_card(
@@ -181,20 +182,21 @@ async def answer_followup(
     return parse_text_field(content, "answer")
 
 
-def ai_error_message(error: Exception) -> str:
-    """Readable reason for a failed AI call, shown in the explanation panel."""
-    text = str(error)
-    if isinstance(error, ValueError):
-        if "(402)" in text:
-            return (
+def ai_error(error: Exception) -> UserError:
+    """The reason for a failed AI call, shown in the explanation panel."""
+    if isinstance(error, UserError):
+        if error.code == "openrouter_credit":
+            return UserError(
+                error.code,
                 "Couldn't reach the AI model: your OpenRouter credit is used up. "
-                "Top it up or switch the verification model in Settings."
+                "Top it up or switch the verification model in Settings.",
             )
-        if not text.startswith("OpenRouter"):
-            # Messages from the key check, the subscriptions and the parser
-            # are already written for the user
-            return text
-    return (
+        # The key check, the subscriptions and the parser write for the user;
+        # what OpenRouter itself answers is not
+        if error.code != "openrouter_error":
+            return error
+    return UserError(
+        "ai_unreachable",
         "Couldn't reach the AI model. Check your connection and the verification "
-        "model in Settings, then try again."
+        "model in Settings, then try again.",
     )

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type TouchEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { AlertCircle, BookOpen, Info, RotateCw, SendHorizontal, Sparkles, X } from 'lucide-react'
+import { SendHorizontal, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { textButtonClass } from '@/components/List'
+import { t } from '@/lib/i18n'
 import { ApiError, flashcardsApi } from '@/services/api'
 import { cn } from '@/lib/utils'
 import type { ChatMessage, ExplanationMaterial } from '@/types'
@@ -15,14 +17,11 @@ const SWIPE_CLOSE_PX = 80
 /** Readable message for a failed explanation or follow-up request. */
 export function explanationErrorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message
-  return "Couldn't reach Scio. Check your connection, then try again."
+  return t.unreachable
 }
 
-const WITHOUT_MATERIAL: Record<Exclude<ExplanationMaterial, 'used'>, string> = {
-  too_large:
-    'Explained without your material – it is too large for the verification model. Check details against your notes.',
-  none: 'Explained without your material – this deck has no documents or lecture notes.',
-}
+const withoutMaterial = (material: Exclude<ExplanationMaterial, 'used'>): string =>
+  material === 'too_large' ? t.explain.tooLarge : t.explain.noMaterial
 
 interface ExplanationPanelProps {
   cardId: number
@@ -111,53 +110,46 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
         aria-hidden
       />
       <aside
-        aria-label="AI explanation"
+        aria-label={t.explain.label}
         className={cn(
           open ? 'flex' : 'hidden',
-          'fixed inset-x-0 bottom-0 z-[60] h-[75dvh] flex-col rounded-t-2xl border-t bg-card shadow-2xl',
-          'md:static md:z-auto md:h-auto md:w-[22rem] md:shrink-0 md:rounded-none md:border-l md:border-t-0 md:shadow-none',
+          'fixed inset-x-0 bottom-0 z-[60] h-[75dvh] flex-col rounded-t-[20px] bg-popover shadow-2xl',
+          'md:static md:z-auto md:h-auto md:w-[22rem] md:shrink-0 md:rounded-none md:shadow-none nav:w-[25rem]',
           dragY === 0 && 'transition-transform',
         )}
         style={dragY ? { transform: `translateY(${dragY}px)` } : undefined}
       >
         <div onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
           <div className="mx-auto mt-2 h-1 w-9 rounded-full bg-input md:hidden" aria-hidden />
-          <div className="flex items-center gap-2 border-b px-4 py-2.5">
-            <Sparkles className="h-4 w-4 text-brand" aria-hidden />
-            <h2 className="text-sm font-semibold">Explanation</h2>
+          <div className="flex items-center gap-2 px-5 pt-3">
+            <h2 className="text-lg font-semibold">{t.explain.title}</h2>
             <Button
               variant="ghost"
               size="icon"
-              className="ml-auto h-8 w-8 text-muted-foreground"
+              className="-mr-2.5 ml-auto text-muted-foreground"
               onClick={onClose}
-              aria-label="Close explanation"
+              aria-label={t.explain.close}
             >
-              <X className="h-4 w-4" />
+              <X className="h-5 w-5" strokeWidth={1.75} />
             </Button>
           </div>
         </div>
 
-        <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
           {explain.isPending && (
             <div className="space-y-2.5" role="status">
               {['w-11/12', 'w-full', 'w-4/5', 'w-5/6'].map((width) => (
                 <div key={width} className={cn('h-2.5 animate-pulse rounded bg-muted', width)} />
               ))}
-              <p className="pt-1 text-xs text-muted-foreground">Reading your deck material…</p>
+              <p className="pt-1 text-[13px] text-muted-foreground">{t.explain.loading}</p>
             </div>
           )}
 
           {explain.isError && (
             <div className="space-y-3">
               <ErrorBox message={explanationErrorMessage(explain.error)} />
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => runExplain(lastRegenerate.current)}
-                disabled={disabled}
-              >
-                <RotateCw className="mr-2 h-3.5 w-3.5" />
-                Try again
+              <Button variant="outline" onClick={() => runExplain(lastRegenerate.current)} disabled={disabled}>
+                {t.tryAgain}
               </Button>
             </div>
           )}
@@ -165,44 +157,35 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
           {result && !explain.isPending && (
             <>
               {result.material !== 'used' && (
-                <p className="flex gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
-                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                  {WITHOUT_MATERIAL[result.material]}
-                </p>
+                <p className="text-[13px] leading-5 text-warning">{withoutMaterial(result.material)}</p>
               )}
-              <p className="whitespace-pre-line text-sm leading-relaxed">{result.explanation}</p>
-              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <p className="whitespace-pre-line text-[15px] leading-[1.6] tracking-[-0.03em]">{result.explanation}</p>
+              <div className="flex items-center justify-between gap-2 text-[13px] text-muted-foreground">
                 {result.material === 'used' ? (
-                  <span className="flex items-center gap-1.5">
-                    <BookOpen className="h-3.5 w-3.5" aria-hidden />
-                    From your deck material
-                  </span>
+                  <span>{t.explain.fromMaterial}</span>
                 ) : (
                   <span />
                 )}
                 <button
                   type="button"
-                  className="flex items-center gap-1 rounded text-brand underline underline-offset-4 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  className={textButtonClass}
                   onClick={() => runExplain(true)}
                   disabled={disabled}
                 >
-                  <RotateCw className="h-3 w-3" aria-hidden />
-                  Explain again
+                  {t.explain.again}
                 </button>
               </div>
             </>
           )}
 
-          {(messages.length > 0 || ask.isPending) && <div className="h-px shrink-0 bg-border" />}
-
           {messages.map((message, index) => (
             <p
               key={index}
               className={cn(
-                'max-w-[88%] whitespace-pre-line rounded-xl px-3 py-2 text-sm leading-relaxed',
+                'whitespace-pre-line text-[15px] leading-[1.6] tracking-[-0.03em]',
                 message.role === 'user'
-                  ? 'self-end rounded-br-sm bg-brand text-brand-foreground'
-                  : 'self-start rounded-bl-sm bg-muted',
+                  ? 'max-w-[88%] self-end rounded-lg bg-secondary px-3 py-2'
+                  : 'self-start',
               )}
             >
               {message.content}
@@ -210,7 +193,7 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
           ))}
 
           {ask.isPending && (
-            <div className="flex gap-1 self-start rounded-xl bg-muted px-3 py-3" role="status" aria-label="Answering">
+            <div className="flex gap-1 self-start rounded-xl bg-muted px-3 py-3" role="status" aria-label={t.explain.answering}>
               {[0, 150, 300].map((delay) => (
                 <span
                   key={delay}
@@ -224,33 +207,30 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
           {ask.isError && (
             <div className="space-y-3">
               <ErrorBox message={explanationErrorMessage(ask.error)} />
-              <Button variant="outline" size="sm" onClick={() => ask.mutate(messages)} disabled={disabled}>
-                <RotateCw className="mr-2 h-3.5 w-3.5" />
-                Try again
+              <Button variant="outline" onClick={() => ask.mutate(messages)} disabled={disabled}>
+                {t.tryAgain}
               </Button>
             </div>
           )}
         </div>
 
-        <form onSubmit={send} className="border-t px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+        <form onSubmit={send} className="px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2">
           <div className="flex items-center gap-2">
             <Input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="Ask a follow-up question…"
-              aria-label="Follow-up question"
+              placeholder={t.explain.questionPlaceholder}
+              aria-label={t.explain.question}
               maxLength={4000}
               disabled={!result || disabled || chatFull}
-              className="h-9"
             />
-            <Button type="submit" size="icon" className="h-9 w-9 shrink-0" disabled={!canAsk || !draft.trim()} aria-label="Send question">
+            <Button type="submit" size="icon" variant="outline" className="shrink-0" disabled={!canAsk || !draft.trim()} aria-label={t.explain.send}>
               <SendHorizontal className="h-4 w-4" />
             </Button>
           </div>
-          <p className="mt-1.5 text-[11px] text-muted-foreground">
+          <p className="mt-1.5 text-[13px] text-muted-foreground">
             {chatFull
-              ? 'This chat is full. Move on or reopen the card later for a fresh chat.'
-              : 'The chat clears when you move to the next card.'}
+              ? t.explain.full : t.explain.clears}
           </p>
         </form>
       </aside>
@@ -260,11 +240,7 @@ export function ExplanationPanel({ cardId, open, disabled, onClose }: Explanatio
 
 function ErrorBox({ message }: { message: string }) {
   return (
-    <p
-      className="flex gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs leading-relaxed text-destructive"
-      role="alert"
-    >
-      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+    <p className="text-destructive" role="alert">
       {message}
     </p>
   )

@@ -6,6 +6,36 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.23.0] - 2026-12-30
+
+### Added
+
+- Scio speaks German and English, including the messages of the server. Choose the
+  language per device under Settings → Language.
+- "Study" on the start page begins at once with everything that is due, across all
+  decks. A subject does the same for its own decks.
+- Settings show when the last backup ran and whether it failed. You can also back up
+  right away there.
+
+### Changed
+
+- Every page is calmer: one large number or a list, no frames, and one row per topic
+  with a short answer. Less used actions are one tap away in the opened entry.
+- While studying, the answer appears below the question instead of on the back of the
+  card, and the ratings are always at the bottom. Taking a test fills the whole page.
+- Tap a card in a deck to edit or delete it. The checkboxes for studying several decks
+  together appear after "Study several together".
+- The settings are one page with a row per topic; `/settings` used to be the page of
+  the AI models, which is now `/settings/models`.
+- Pictures on other websites show as a quiet frame in lecture notes instead of a broken
+  picture.
+
+### Upgrade notes
+
+- An existing installation is German on every device from this version on, also in an
+  English browser. To go back to English, open Einstellungen → Sprache / Language on
+  that device. New installations follow the browser.
+
 ## [v0.22.0] - 2026-12-30
 
 ### Added

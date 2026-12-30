@@ -1,63 +1,54 @@
-import { useState, useEffect, useCallback } from 'react'
-import { CloudOff, Pencil, RotateCcw, Sparkles } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { CloudOff, Sparkles } from 'lucide-react'
+import { textButtonClass } from '@/components/List'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { formatIntervalShort } from '@/lib/intervals'
 import { ratingStyles } from '@/lib/studyColors'
 import { studyKeyAction } from '@/lib/studyKeys'
-import { formatIntervalShort } from '@/lib/intervals'
+import { cn } from '@/lib/utils'
 import type { FlashcardStudy as FlashcardStudyType } from '@/types'
 
 interface FlashcardStudyProps {
   card: FlashcardStudyType
   onRate: (rating: 1 | 2 | 3 | 4) => void
   isSubmitting?: boolean
-  /** Opens the AI explanation panel (button shown after the flip). */
-  onExplain?: () => void
-  /** Opens the edit dialog (button shown after the flip). */
-  onEdit?: () => void
+  /** The next card is on its way: fades this one out. */
+  isLeaving?: boolean
+  /** Opens the AI explanation panel. */
+  onExplain: () => void
+  onEdit: () => void
   /** The explanation panel is open for this card. */
   explainOpen?: boolean
   /** Offline: explaining and editing need the server. */
   toolsDisabled?: boolean
   /** Practice: text under each rating instead of the interval preview. */
-  ratingHints?: Record<1 | 2 | 3 | 4, string>
+  ratingHint?: (rating: number) => string
+  /** Notes above the question. */
+  children?: ReactNode
 }
 
+/**
+ * One card: the question, below it the answer once it is shown, and at the
+ * bottom, within reach of the thumb, the button to show it or the ratings.
+ */
 export function FlashcardStudy({
   card,
   onRate,
   isSubmitting,
+  isLeaving,
   onExplain,
   onEdit,
   explainOpen,
   toolsDisabled,
-  ratingHints,
+  ratingHint,
+  children,
 }: FlashcardStudyProps) {
-  const [isFlipped, setIsFlipped] = useState(false)
+  const [isShown, setIsShown] = useState(false)
 
-  // Stable per onRate identity so the keyboard effect below can list it as
-  // a dependency: the 1–4 shortcut must always call the current onRate
-  const handleRate = useCallback(
-    (rating: 1 | 2 | 3 | 4) => {
-      onRate(rating)
-      // Don't reset flip state immediately - let the transition animation handle it
-    },
-    [onRate],
-  )
-
-  // Reset flip state when card changes
-  const handleFlip = () => {
-    setIsFlipped(!isFlipped)
-  }
-
-  // Until the flip, the answer and the rating buttons are only visually
-  // hidden — inert keeps them out of the tab order and the accessibility
-  // tree.
-  const hiddenUntilFlipped = isFlipped ? {} : { inert: true, 'aria-hidden': true }
-
-  // P4.1: keyboard shortcuts (Space/Enter flips, 1–4 rates after the flip).
-  // Listening on window keeps them working without clicking the card first —
-  // every new card remounts, so no element on it ever has focus.
+  // Space/Enter shows the answer, 1–4 rates. Listening on window keeps the keys
+  // working without a click: every card is mounted anew, so nothing on it has
+  // the focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : null
@@ -71,144 +62,104 @@ export function FlashcardStudy({
           targetTag: target?.tagName ?? '',
           targetEditable: target?.isContentEditable ?? false,
         },
-        { isFlipped, isSubmitting: !!isSubmitting },
+        { isFlipped: isShown, isSubmitting: !!isSubmitting },
       )
       if (!action) return
       e.preventDefault()
-      if (action.type === 'flip') setIsFlipped((flipped) => !flipped)
-      else handleRate(action.rating)
+      if (action.type === 'flip') setIsShown((shown) => !shown)
+      else onRate(action.rating)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isFlipped, isSubmitting, handleRate])
+  }, [isShown, isSubmitting, onRate])
 
+  const column = 'mx-auto w-full max-w-[46rem] px-5'
   return (
-    <div className="flex flex-col items-center w-full">
-      {/* The Flipping Card */}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* Tapping anywhere shows the answer, too; the button below is for everyone */}
       <div
-        role="button"
-        tabIndex={0}
-        aria-pressed={isFlipped}
-        aria-label={isFlipped ? 'Hide answer' : 'Show answer'}
-        className="w-full max-w-2xl aspect-[4/3] sm:aspect-[3/2] max-h-[calc(100dvh-12rem)] perspective-1000 cursor-pointer rounded-xl focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-        onClick={handleFlip}
+        data-testid="card"
+        className={cn('min-h-0 flex-1 overflow-y-auto', !isShown && 'cursor-pointer')}
+        onClick={isShown ? undefined : () => setIsShown(true)}
       >
         <div
-          className={cn(
-            'relative w-full h-full transition-transform duration-500 transform-style-3d',
-            isFlipped && 'rotate-y-180'
-          )}
+          className={cn(column, 'py-8 transition-opacity duration-200 nav:pt-20', isLeaving && 'opacity-0')}
         >
-          {/* Front Face */}
-          <div
-            className={cn(
-              'absolute inset-0 backface-hidden rounded-xl',
-              'bg-card border',
-              'flex flex-col p-5 sm:p-8'
-            )}
-          >
-            <p className="text-xs font-medium text-muted-foreground">Question</p>
-            <div className="flex flex-1 items-center justify-center overflow-auto py-4 text-center">
-              <p className="text-xl sm:text-2xl font-medium tracking-tight text-card-foreground leading-relaxed sm:leading-8">
-                {card.front}
-              </p>
-            </div>
-            <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="sm:hidden">Tap to reveal the answer</span>
-              <span className="hidden sm:inline">
-                Click or press <kbd className="rounded border bg-muted px-1 font-mono text-[11px]">Space</kbd> to reveal the answer
-              </span>
-            </p>
-          </div>
-
-          {/* Back Face */}
-          <div
-            className={cn(
-              'absolute inset-0 backface-hidden rounded-xl rotate-y-180',
-              'bg-card border',
-              'flex flex-col p-5 sm:p-8'
-            )}
-            {...hiddenUntilFlipped}
-          >
-            <p className="flex items-center gap-1.5 text-xs font-medium text-brand">
-              <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden />
-              Answer
-            </p>
-            <div className="flex flex-1 items-center justify-center overflow-auto py-4 text-center">
-              <p className="text-lg sm:text-xl text-card-foreground leading-relaxed sm:leading-7 whitespace-pre-wrap">
+          {children}
+          <h2 className="whitespace-pre-wrap text-2xl font-semibold leading-[1.35] tracking-[-0.03em] [overflow-wrap:anywhere] nav:text-3xl nav:leading-[1.35]">
+            {card.front}
+          </h2>
+          {isShown && (
+            <>
+              <p
+                data-testid="answer"
+                className="mt-7 max-w-[65ch] whitespace-pre-wrap text-[17px] leading-[1.65] tracking-[-0.03em] [overflow-wrap:anywhere]"
+              >
                 {card.back}
               </p>
-            </div>
-          </div>
+              <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-1">
+                <Button
+                  variant="outline"
+                  className={cn('gap-2', explainOpen && 'bg-secondary shadow-[inset_0_-3px_0_var(--accent)]')}
+                  onClick={onExplain}
+                  disabled={toolsDisabled}
+                  aria-pressed={!!explainOpen}
+                >
+                  {toolsDisabled ? <CloudOff className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+                  {t.study.explain}
+                </Button>
+                <button type="button" className={textButtonClass} onClick={onEdit} disabled={toolsDisabled}>
+                  {t.study.editCard}
+                </button>
+              </div>
+              {toolsDisabled && (
+                <p className="mt-2 max-w-[55ch] text-[13px] text-muted-foreground">{t.study.toolsOffline}</p>
+              )}
+            </>
+          )}
         </div>
       </div>
 
-      {/* Rating Buttons - Only show when flipped */}
-      <div
-        className={cn(
-          'w-full max-w-lg mt-6 transition-all duration-300',
-          isFlipped ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'
-        )}
-        {...hiddenUntilFlipped}
-      >
-        {(onExplain || onEdit) && (
-          <div className="mb-4 flex flex-col items-center gap-2">
-            <div className="flex justify-center gap-2">
-              {onExplain && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    'h-8 gap-1.5 border-brand/40 text-brand hover:bg-brand/5 hover:text-brand',
-                    explainOpen && 'bg-brand/10',
-                  )}
-                  onClick={onExplain}
-                  disabled={toolsDisabled}
-                  aria-pressed={explainOpen}
-                >
-                  {toolsDisabled ? <CloudOff className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-                  Explain
-                </Button>
-              )}
-              {onEdit && (
-                <Button variant="outline" size="sm" className="h-8 gap-1.5" onClick={onEdit} disabled={toolsDisabled}>
-                  <Pencil className="h-3.5 w-3.5" />
-                  Edit card
-                </Button>
-              )}
-            </div>
-            {toolsDisabled && (
-              <p className="max-w-xs text-center text-xs text-muted-foreground">
-                You're offline. Explanations and editing come back once you reconnect – rating keeps working.
-              </p>
-            )}
+      <div className={cn(column, 'pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 nav:pb-8')}>
+        {isShown ? (
+          <div role="group" aria-label={t.study.ratings} className="grid grid-cols-4 gap-2">
+            {ratingStyles.map(({ rating, key, fill }) => (
+              <button
+                key={rating}
+                type="button"
+                onClick={() => onRate(rating)}
+                disabled={isSubmitting}
+                className="flex min-h-[3.9rem] flex-col items-center justify-center gap-1 rounded-lg border border-input text-sm font-semibold transition-colors hover:bg-secondary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 nav:text-base"
+              >
+                <span className="flex items-center gap-1.5">
+                  <span className={cn('h-2 w-2 rounded-[2px]', fill)} aria-hidden />
+                  {t.rating[key]}
+                  <Key>{rating}</Key>
+                </span>
+                <span className="text-[13px] font-normal text-muted-foreground">
+                  {ratingHint?.(rating) ?? formatIntervalShort(card.interval_previews?.[rating])}
+                </span>
+              </button>
+            ))}
           </div>
+        ) : (
+          <Button className="h-[3.25rem] w-full text-base font-semibold" onClick={() => setIsShown(true)}>
+            {t.study.showAnswer}
+          </Button>
         )}
-        <p className="text-center text-sm text-muted-foreground mb-3">
-          How well did you know this? <span className="hidden sm:inline">(press 1–4)</span>
-        </p>
-        {/* P6.4: two columns on phones — larger touch targets; 4 across from sm up */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-          {ratingStyles.map((style) => (
-            <Button
-              key={style.rating}
-              variant="outline"
-              className={cn('flex flex-col gap-0.5 h-auto py-3', style.button)}
-              onClick={() => handleRate(style.rating)}
-              disabled={isSubmitting}
-            >
-              <span className={cn('font-semibold', style.text)}>{style.label}</span>
-              <span className="text-xs font-normal text-muted-foreground">
-                {ratingHints?.[style.rating] ?? formatIntervalShort(card.interval_previews?.[style.rating])}
-              </span>
-            </Button>
-          ))}
-        </div>
       </div>
     </div>
   )
 }
 
-export default FlashcardStudy
-
+/** The key for an action, shown on a PC. */
+export function Key({ children }: { children: ReactNode }) {
+  return (
+    <kbd
+      aria-hidden
+      className="hidden rounded border border-input px-1 font-sans text-[11px] font-normal leading-4 text-muted-foreground nav:inline"
+    >
+      {children}
+    </kbd>
+  )
+}

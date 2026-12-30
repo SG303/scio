@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { SessionGate, type GateState } from '@/lib/sessionGate'
+import { adoptLanguage } from '@/lib/i18n'
 import type { SessionInfo } from '@/types'
 
 /** What the server last said about this browser; null until it answered. */
@@ -10,6 +11,7 @@ const listeners = new Set<() => void>()
 
 export function rememberSession(next: SessionInfo): void {
   info = next
+  adoptLanguage(next.default_language)
   if (next.state === 'signed_in') wasSignedIn = true
   listeners.forEach((listener) => listener())
 }

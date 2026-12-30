@@ -1,189 +1,165 @@
 import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ClipboardList, FolderOpen, Plus, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { EmptyState } from '@/components/EmptyState'
+import { List, ListRow, RowActions, RowText, rowLinkClass } from '@/components/List'
+import { PageHeader } from '@/components/PageHeader'
+import { QueryState } from '@/components/QueryState'
+import { ScoreSparkline } from '@/components/ScoreSparkline'
+import { AssignSubjectDialog, type AssignTarget } from '@/components/SubjectAssignment'
 import { toast } from '@/components/Toaster'
-import { Trash2, ClipboardList, Sparkles, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
-import { QueryState } from '@/components/QueryState'
-import { PageHeader, SectionHeader } from '@/components/PageHeader'
-import { EmptyState } from '@/components/EmptyState'
-import { List, RowActions } from '@/components/List'
-import { TestRow } from '@/components/TestRow'
-import { AssignSubjectDialog, SubjectBadge, type AssignTarget } from '@/components/SubjectAssignment'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { subjectsApi, testsApi } from '@/services/api'
 import { queryKeys } from '@/lib/constants'
+import { t } from '@/lib/i18n'
+import { cn, formatDay, getScoreColor } from '@/lib/utils'
+import { subjectsApi, testsApi } from '@/services/api'
+import type { Test } from '@/types'
 
-/**
- * P5.1: test management — all tests in one place.
- * Every test can be opened or deleted; templates show a score sparkline
- * built from the completed tests of the same config.
- */
+const nameOf = (test: Test) => test.config_title || t.tests.fallbackName(test.id)
+
+/** All tests: the open ones first, then the finished ones with their result. */
 export default function TestHistory() {
   const queryClient = useQueryClient()
-  const [deletingTestId, setDeletingTestId] = useState<number | null>(null)
+  const [deleting, setDeleting] = useState<Test | null>(null)
   const [assigning, setAssigning] = useState<AssignTarget | null>(null)
 
-  const {
-    data: tests = [],
-    isLoading,
-    error,
-    refetch,
-  } = useQuery({
+  const { data: tests = [], isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.tests,
     queryFn: testsApi.list,
   })
-
-  // Only used for badge titles and the assign dialog — no blocking state
-  const { data: subjects = [] } = useQuery({
-    queryKey: queryKeys.subjects,
-    queryFn: subjectsApi.list,
-  })
-  const subjectTitle = (id: number | null) => subjects.find((s) => s.id === id)?.title
+  // Only names the subjects
+  const { data: subjects = [] } = useQuery({ queryKey: queryKeys.subjects, queryFn: subjectsApi.list })
 
   const deleteMutation = useMutation({
     mutationFn: testsApi.delete,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.tests })
       queryClient.invalidateQueries({ queryKey: queryKeys.templates })
-      setDeletingTestId(null)
-      toast.success('Test deleted')
+      setDeleting(null)
+      toast.success(t.tests.deleted)
     },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : 'Failed to delete test')
-    },
+    onError: (err) => toast.error(err.message || t.subjects.testDeleteFailed),
   })
 
-  const handleDelete = () => {
-    if (deletingTestId) {
-      deleteMutation.mutate(deletingTestId)
-    }
-  }
+  if (isLoading || error) return <QueryState loading={isLoading} error={error} onRetry={refetch} />
 
-  if (isLoading) {
-    return <QueryState loading />
-  }
+  const open = tests.filter((test) => test.status !== 'completed')
+  const finished = tests.filter((test) => test.status === 'completed')
 
-  // P3.3 pattern: a failed query is an error, not an empty test list
-  if (error) {
-    return <QueryState error={error} onRetry={refetch} />
-  }
-
-  // Group completed scores per config for the sparkline
-  const scoresByConfig = new Map<number, number[]>()
-  for (const test of tests) {
-    if (test.status === 'completed' && test.score !== null) {
-      const list = scoresByConfig.get(test.config_id) ?? []
-      list.push(test.score)
-      scoresByConfig.set(test.config_id, list)
-    }
+  const row = (test: Test) => {
+    const isFinished = test.status === 'completed'
+    // Every attempt of the same test, oldest first
+    const scores = finished
+      .filter((other) => other.config_id === test.config_id && other.score !== null)
+      .map((other) => other.score!)
+      .reverse()
+    return (
+      <ListRow key={test.id} interactive>
+        <RowText
+          title={
+            <Link to={isFinished ? `/results/${test.id}` : `/test/${test.id}`} className={rowLinkClass}>
+              {nameOf(test)}
+            </Link>
+          }
+          details={[
+            subjects.find((subject) => subject.id === test.subject_id)?.title,
+            t.count.questions(test.total_questions),
+            formatDay(test.completed_at ?? test.created_at),
+          ]
+            .filter(Boolean)
+            .join(', ')}
+        />
+        {isFinished && scores.length > 1 && (
+          <ScoreSparkline scores={scores} className="hidden shrink-0 text-muted-foreground sm:block" />
+        )}
+        <span
+          className={cn(
+            'shrink-0 font-semibold',
+            isFinished ? getScoreColor(test.score ?? 0) : 'text-brand'
+          )}
+        >
+          {isFinished
+            ? t.percent(test.score ?? 0)
+            : test.status === 'in_progress'
+              ? t.tests.continue
+              : t.tests.start}
+        </span>
+        <RowActions label={t.moreFor(nameOf(test))}>
+          {/* Old tests hang on a template, which never gets a subject */}
+          {!test.from_template && (
+            <>
+              <DropdownMenuItem
+                onClick={() =>
+                  setAssigning({
+                    kind: 'test-config',
+                    id: test.config_id,
+                    title: nameOf(test),
+                    subjectId: test.subject_id,
+                  })
+                }
+              >
+                <FolderOpen className="mr-2 h-4 w-4" />
+                {t.assign.title}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <DropdownMenuItem className="text-destructive focus:text-destructive" onClick={() => setDeleting(test)}>
+            <Trash2 className="mr-2 h-4 w-4" />
+            {t.delete}
+          </DropdownMenuItem>
+        </RowActions>
+      </ListRow>
+    )
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
+    <div>
       <PageHeader
-        title="Tests"
-        description="All your practice tests — continue, review or clean up."
+        title={t.tests.title}
         actions={
-          <Button asChild>
-            <Link to="/create">
-              <Sparkles className="h-4 w-4 mr-2" />
-              Generate New
-            </Link>
-          </Button>
+          tests.length > 0 && (
+            <Button variant="outline" asChild>
+              <Link to="/create">
+                <Plus className="mr-2 h-4 w-4" />
+                {t.tests.add}
+              </Link>
+            </Button>
+          )
         }
       />
-
       {tests.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
-          title="No tests yet"
-          description="Generate your first practice test to see it here."
+          title={t.tests.empty}
+          description={t.tests.emptyText}
+          className="mt-6"
           action={
             <Button asChild>
-              <Link to="/create">
-                <Sparkles className="h-4 w-4 mr-2" />
-                Generate Test
-              </Link>
+              <Link to="/create">{t.tests.add}</Link>
             </Button>
           }
         />
       ) : (
-        <section className="space-y-3">
-          <SectionHeader title="Test history" meta={tests.length} />
-          <List>
-            {tests.map((test) => (
-              <TestRow
-                key={test.id}
-                test={test}
-                scores={scoresByConfig.get(test.config_id)}
-                badge={!test.from_template && <SubjectBadge title={subjectTitle(test.subject_id)} />}
-                actions={
-                  <RowActions label={`Actions for ${test.config_title || `Test #${test.id}`}`}>
-                    {/* legacy tests hang on a template config, which never gets a subject */}
-                    {!test.from_template && (
-                      <>
-                        <DropdownMenuItem
-                          onClick={() =>
-                            setAssigning({
-                              kind: 'test-config',
-                              id: test.config_id,
-                              title: test.config_title || `Test #${test.id}`,
-                              subjectId: test.subject_id,
-                            })
-                          }
-                        >
-                          <FolderOpen className="h-4 w-4 mr-2" />
-                          Assign subject
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                      </>
-                    )}
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onClick={() => setDeletingTestId(test.id)}
-                    >
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete
-                    </DropdownMenuItem>
-                  </RowActions>
-                }
-              />
-            ))}
-          </List>
-        </section>
+        <>
+          {open.length > 0 && <List className="mt-5">{open.map(row)}</List>}
+          {finished.length > 0 && <List className="mt-5">{finished.map(row)}</List>}
+        </>
       )}
 
       <AssignSubjectDialog target={assigning} subjects={subjects} onClose={() => setAssigning(null)} />
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={deletingTestId !== null} onOpenChange={() => setDeletingTestId(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete Test</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete this test? This will permanently remove all
-              questions and answers. This action cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setDeletingTestId(null)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleDelete} disabled={deleteMutation.isPending}>
-              {deleteMutation.isPending ? 'Deleting...' : 'Delete'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        title={t.tests.deleteTitle(deleting ? nameOf(deleting) : '')}
+        text={t.tests.deleteText}
+        action={t.delete}
+        pending={deleteMutation.isPending}
+        onConfirm={() => deleting && deleteMutation.mutate(deleting.id)}
+        onClose={() => setDeleting(null)}
+      />
     </div>
   )
 }

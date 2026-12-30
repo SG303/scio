@@ -2,7 +2,6 @@ import { useState, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sparkles, Loader2 } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +9,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { documentsApi, modelsApi, flashcardsApi, settingsApi, subjectsApi } from '@/services/api'
 import { calculateEstimatedCost, calculateFlashcardGenerationTokens, subscriptionPlan } from '@/lib/utils'
+import { t } from '@/lib/i18n'
+import { SummaryList } from '@/components/SummaryList'
 import { PageHeader } from '@/components/PageHeader'
 import { QueryState } from '@/components/QueryState'
 import { StepIndicator } from '@/components/StepIndicator'
@@ -18,7 +19,7 @@ import { GenerationStatus } from '@/components/GenerationStatus'
 import { MaterialsStep, withSubjectDefaults } from '@/components/MaterialsStep'
 import { useLectureContents } from '@/hooks/useLectureContents'
 import { OptionCard, ModelOptionLabel } from '@/components/OptionCard'
-import { LanguageSelect } from '@/components/LanguageSelect'
+import { LanguageSelect, languageLabel } from '@/components/LanguageSelect'
 import { queryKeys } from '@/lib/constants'
 import type { SubjectListItem } from '@/types'
 
@@ -183,7 +184,7 @@ function CreateFlashcardsWizard({
       // Navigate to the deck
       navigate(`/flashcards/${result.deck.id}`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create flashcard deck')
+      setError(err instanceof Error ? err.message : t.create.cardsFailed)
       setIsGenerating(false)
     }
   }
@@ -228,13 +229,12 @@ function CreateFlashcardsWizard({
   const selectedModelName = models.find((m) => m.id === formData.ai_model_id)?.name
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
+    <div className="space-y-8">
       <PageHeader
-        title="Create Flashcard Deck"
-        description="Generate AI-powered flashcards from your study materials."
+        title={t.create.deckTitle}
       />
 
-      <StepIndicator steps={['Subject & Materials', 'Configure', 'Generate']} current={step} />
+      <StepIndicator steps={[t.create.stepMaterials, t.create.stepSettings, t.create.stepGenerate]} current={step} />
 
       {/* Step 1: Subject and documents */}
       {step === 1 && (
@@ -247,27 +247,19 @@ function CreateFlashcardsWizard({
           onDocumentIdsChange={(ids) => setFormData((prev) => ({ ...prev, document_ids: ids }))}
           lectureIds={formData.lecture_ids}
           onLectureIdsChange={(ids) => setFormData((prev) => ({ ...prev, lecture_ids: ids }))}
-          generates="flashcards"
+          generates="cards"
           onContinue={() => setStep(2)}
         />
       )}
 
       {/* Step 2: Configure */}
       {step === 2 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Configure Deck</CardTitle>
-            <CardDescription>
-              Set up your flashcard deck parameters and choose an AI model
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+        <div className="space-y-8">
             <div className="space-y-2">
-              <Label>Where should the cards go?</Label>
-              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Target deck">
+              <Label>{t.create.where}</Label>
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label={t.create.targetDeck}>
                 <OptionCard indicator="radio" selected={formData.deck_id === null} onClick={chooseNewDeck}>
-                  <span className="font-medium">New deck</span>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Create a separate deck for these cards</p>
+                  <span className="font-medium">{t.create.deckNew}</span>
                 </OptionCard>
                 <OptionCard
                   indicator="radio"
@@ -275,23 +267,21 @@ function CreateFlashcardsWizard({
                   onClick={() => chooseExistingDeck(formData.deck_id ?? selectableDecks[0]?.id ?? null)}
                   disabled={selectableDecks.length === 0}
                 >
-                  <span className="font-medium">Existing deck</span>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    {selectableDecks.length === 0
-                      ? 'No deck available yet'
-                      : 'Add the new cards to a deck you already have'}
-                  </p>
+                  <span className="font-medium">{t.create.deckExisting}</span>
+                  {selectableDecks.length === 0 && (
+                    <p className="text-[13px] text-muted-foreground">{t.create.deckNoneYet}</p>
+                  )}
                 </OptionCard>
               </div>
               {targetDeck && (
                 <Select value={String(targetDeck.id)} onValueChange={(v) => chooseExistingDeck(Number(v))}>
-                  <SelectTrigger aria-label="Deck">
+                  <SelectTrigger aria-label={t.create.deck}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {selectableDecks.map((deck) => (
                       <SelectItem key={deck.id} value={String(deck.id)}>
-                        {deck.title} ({deck.total_cards} cards)
+                        {t.create.deckOption(deck.title, deck.total_cards)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -302,31 +292,26 @@ function CreateFlashcardsWizard({
             {targetDeck === null && (
             <>
             <div className="space-y-2">
-              <Label htmlFor="title">Deck Title / Topic</Label>
+              <Label htmlFor="title">{t.create.deckName}</Label>
               <Input
                 id="title"
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                placeholder={
-                  !hasMaterial
-                    ? 'e.g., Python Programming, AWS Cloud Fundamentals'
-                    : 'e.g., AWS Solutions Architect Study Cards'
-                }
+                placeholder={t.create.testNamePlaceholder}
               />
               {!hasMaterial && (
-                <p className="text-xs text-muted-foreground">
-                  Since no documents are selected, the AI will generate cards based on this topic
+                <p className="text-[13px] text-muted-foreground">
+                  {t.create.topicHint}
                 </p>
               )}
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="description">Description (Optional)</Label>
+              <Label htmlFor="description">{t.optional(t.create.deckDescription)}</Label>
               <Textarea
                 id="description"
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Brief description of this deck..."
                 rows={2}
               />
             </div>
@@ -334,7 +319,7 @@ function CreateFlashcardsWizard({
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="num_cards">Number of Flashcards</Label>
+              <Label htmlFor="num_cards">{t.create.cardCount}</Label>
               <Select
                 value={String(formData.num_cards)}
                 onValueChange={(v) => setFormData({ ...formData, num_cards: parseInt(v) })}
@@ -345,7 +330,7 @@ function CreateFlashcardsWizard({
                 <SelectContent>
                   {CARD_COUNT_OPTIONS.map((n) => (
                     <SelectItem key={n} value={String(n)}>
-                      {n} flashcards
+                      {t.create.cardOption(n)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -353,8 +338,8 @@ function CreateFlashcardsWizard({
             </div>
 
             <div className="space-y-2">
-              <Label>AI Model</Label>
-              <div className="grid gap-2" role="radiogroup" aria-label="AI Model">
+              <Label>{t.models.label}</Label>
+              <div className="grid gap-2" role="radiogroup" aria-label={t.models.label}>
                 {models.map((model) => (
                   <OptionCard
                     key={model.id}
@@ -372,68 +357,60 @@ function CreateFlashcardsWizard({
               id="language"
               value={formData.language}
               onChange={(language) => setFormData({ ...formData, language })}
-              hint="The language of the questions and answers on the cards."
+              hint={t.create.languageHintCards}
             />
 
             <div className="space-y-2">
-              <Label htmlFor="custom_prompt">Custom Instructions (Optional)</Label>
+              <Label htmlFor="custom_prompt">{t.optional(t.templates.prompt)}</Label>
               <Textarea
                 id="custom_prompt"
                 value={formData.custom_prompt}
                 onChange={(e) => setFormData({ ...formData, custom_prompt: e.target.value })}
-                placeholder="e.g., Focus on practical concepts, include code examples..."
+                placeholder={t.templates.promptPlaceholder}
                 rows={3}
               />
             </div>
 
-            <div className="flex justify-between border-t pt-4">
-              <Button variant="outline" onClick={() => setStep(1)}>
-                Back
-              </Button>
+            <div className="flex items-center gap-3">
               <Button onClick={() => setStep(3)} disabled={!canProceedStep2}>
-                Continue
+                {t.continue}
+              </Button>
+              <Button variant="outline" onClick={() => setStep(1)}>
+                {t.back}
               </Button>
             </div>
-          </CardContent>
-        </Card>
+        </div>
       )}
 
       {/* Step 3: Generate */}
       {step === 3 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Ready to Generate</CardTitle>
-            <CardDescription>Review your settings and generate flashcards</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {/* Summary */}
-            <dl className="[&>*+*]:border-t rounded-lg border text-sm">
-              {([
-                [targetDeck ? 'Adding to deck' : 'Title', formData.title],
-                ['Subject', (targetDeck ? subjects.find((s) => s.id === targetDeck.subject_id) : selectedSubject)?.title ?? 'No subject'],
-                ['Documents', formData.document_ids.length > 0 ? `${formData.document_ids.length} selected` : hasMaterial ? 'None' : 'None (topic-based)'],
-                ...(formData.lecture_ids.length > 0 ? [['Lectures', `${formData.lecture_ids.length} selected`] as const] : []),
-                ['Flashcards', formData.num_cards],
-                ['AI model', selectedModelName],
-                ['Language', formData.language || 'Same as the material'],
-              ] as const).map(([label, value]) => (
-                <div key={label} className="flex justify-between gap-4 px-4 py-2.5">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="truncate text-right font-medium">{value}</dd>
-                </div>
-              ))}
-            </dl>
+        <div className="space-y-8">
+            <SummaryList
+              rows={[
+                [targetDeck ? t.create.summaryAddTo : t.create.summaryTitle, formData.title],
+                [
+                  t.create.subject,
+                  (targetDeck ? subjects.find((s) => s.id === targetDeck.subject_id) : selectedSubject)?.title ??
+                    t.assign.none,
+                ],
+                [
+                  t.create.documents,
+                  formData.document_ids.length || (hasMaterial ? t.create.summaryNone : t.create.summaryTopic),
+                ],
+                formData.lecture_ids.length > 0 && [t.create.lectures, formData.lecture_ids.length],
+                [t.create.summaryCards, formData.num_cards],
+                [t.models.label, selectedModelName],
+                [t.create.language, languageLabel(formData.language)],
+              ]}
+            />
 
             {/* Cost Estimation */}
             {estimates && (
-              <CostEstimate
-                estimates={estimates}
-                overLimitMessage="Warning: Your documents exceed this model's context window. The generation will likely fail. Please select fewer documents or a model with a larger context window."
-              />
+              <CostEstimate estimates={estimates} />
             )}
 
             {error && (
-              <div className="rounded-lg border border-destructive/50 bg-destructive/5 px-4 py-3 text-sm text-destructive" role="alert">
+              <div className="text-destructive" role="alert">
                 {error}
               </div>
             )}
@@ -441,26 +418,25 @@ function CreateFlashcardsWizard({
             {/* Flashcard generation reports no batch progress — static waiting panel */}
             {isGenerating && <GenerationStatus progress={null} />}
 
-            <div className="flex justify-between border-t pt-4">
-              <Button variant="outline" onClick={() => setStep(2)} disabled={isGenerating}>
-                Back
-              </Button>
+            <div className="flex items-center gap-3">
               <Button onClick={handleGenerate} disabled={isGenerating}>
                 {isGenerating ? (
                   <>
                     <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Generating...
+                    {t.create.generating}
                   </>
                 ) : (
                   <>
                     <Sparkles className="h-4 w-4 mr-2" />
-                    Generate Flashcards
+                    {t.create.generateCards}
                   </>
                 )}
               </Button>
+              <Button variant="outline" onClick={() => setStep(2)} disabled={isGenerating}>
+                {t.back}
+              </Button>
             </div>
-          </CardContent>
-        </Card>
+        </div>
       )}
     </div>
   )

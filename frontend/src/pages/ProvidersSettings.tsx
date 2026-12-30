@@ -6,9 +6,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { QueryState } from '@/components/QueryState'
 import { PageHeader } from '@/components/PageHeader'
-import { SectionTabs, settingsTabs } from '@/components/SectionTabs'
+import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { textButtonClass } from '@/components/List'
 import { providersApi } from '@/services/api'
-import { cn, parseApiDate } from '@/lib/utils'
+import { t, locale } from '@/lib/i18n'
+import { cn, formatTime, parseApiDate } from '@/lib/utils'
 import { queryKeys } from '@/lib/constants'
 import { toast } from '@/components/Toaster'
 import type { ChatGPTStatus, ClaudeStatus, ClaudeUsage, ClaudeUsageWindow } from '@/types'
@@ -18,16 +20,8 @@ const errorMessage = (err: unknown, fallback: string) =>
 
 function StatusBadge({ connected }: { connected: boolean }) {
   return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium',
-        connected ? 'bg-success/10 text-success' : 'bg-muted text-muted-foreground'
-      )}
-    >
-      <span
-        className={cn('h-1.5 w-1.5 rounded-full', connected ? 'bg-success' : 'bg-muted-foreground/60')}
-      />
-      {connected ? 'Connected' : 'Not connected'}
+    <span className={cn('text-[13px]', connected ? 'text-success' : 'text-muted-foreground')}>
+      {connected ? t.providers.connected : t.providers.notConnected}
     </span>
   )
 }
@@ -44,12 +38,12 @@ function ProviderPanel({
   children: ReactNode
 }) {
   return (
-    <section className="rounded-xl border bg-card p-5 sm:p-6">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+    <section className="mt-10">
+      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <h2 className="text-lg font-semibold">{title}</h2>
         <StatusBadge connected={connected} />
       </div>
-      <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground">{description}</p>
+      <p className="mt-1.5 max-w-[65ch] text-[13px] leading-5 text-muted-foreground">{description}</p>
       <div className="mt-5">{children}</div>
     </section>
   )
@@ -58,6 +52,7 @@ function ProviderPanel({
 function OpenRouterPanel() {
   const queryClient = useQueryClient()
   const [isEditing, setIsEditing] = useState(false)
+  const [removing, setRemoving] = useState(false)
   const [apiKey, setApiKey] = useState('')
 
   const { data: status, isLoading, error, refetch } = useQuery({
@@ -69,19 +64,20 @@ function OpenRouterPanel() {
     queryClient.invalidateQueries({ queryKey: queryKeys.openRouterStatus })
     setApiKey('')
     setIsEditing(false)
+    setRemoving(false)
     toast.success(message)
   }
 
   const saveMutation = useMutation({
     mutationFn: providersApi.saveOpenRouterKey,
-    onSuccess: () => onSaved('OpenRouter key saved.'),
-    onError: (err) => toast.error(errorMessage(err, 'Could not save the key.')),
+    onSuccess: () => onSaved(t.providers.keySaved),
+    onError: (err) => toast.error(errorMessage(err, t.providers.keySaveFailed)),
   })
 
   const removeMutation = useMutation({
     mutationFn: providersApi.removeOpenRouterKey,
-    onSuccess: () => onSaved('OpenRouter key removed.'),
-    onError: (err) => toast.error(errorMessage(err, 'Could not remove the key.')),
+    onSuccess: () => onSaved(t.providers.keyRemoved),
+    onError: (err) => toast.error(errorMessage(err, t.providers.keyRemoveFailed)),
   })
 
   if (isLoading || error || !status) {
@@ -94,36 +90,38 @@ function OpenRouterPanel() {
     <ProviderPanel
       title="OpenRouter"
       connected={status.configured}
-      description="Pay-per-use access to models from OpenAI, Anthropic, Google and others. Each generation is billed to your OpenRouter credit."
+      description={t.providers.openRouterText}
     >
       {status.configured && !isEditing && (
         <div className="space-y-4">
-          <p className="text-sm">
-            Using the key ending in{' '}
+          <p>
+            {t.providers.keyEnding}{' '}
             <span className="font-medium tabular-nums">{status.key_hint?.replace('…', '')}</span>
-            {status.source === 'app'
-              ? ', saved in Scio.'
-              : ', set by the OPENROUTER_API_KEY environment variable. A key saved here takes priority.'}
+            {status.source === 'app' ? t.providers.keyInApp : t.providers.keyInEnv}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => setIsEditing(true)}>
-              {status.source === 'app' ? 'Replace key' : 'Save a different key'}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <Button variant="outline" onClick={() => setIsEditing(true)}>
+              {status.source === 'app' ? t.providers.replaceKey : t.providers.otherKey}
             </Button>
             {status.source === 'app' && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-destructive hover:text-destructive"
-                disabled={removeMutation.isPending}
-                onClick={() => {
-                  if (confirm('Remove the OpenRouter key from Scio?')) removeMutation.mutate()
-                }}
+              <button
+                type="button"
+                className={cn(textButtonClass, 'text-destructive hover:text-destructive')}
+                onClick={() => setRemoving(true)}
               >
-                {removeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Remove key
-              </Button>
+                {t.providers.removeKey}
+              </button>
             )}
           </div>
+          <ConfirmDialog
+            open={removing}
+            title={t.providers.removeTitle}
+            text={t.providers.removeText}
+            action={t.providers.removeKey}
+            pending={removeMutation.isPending}
+            onConfirm={() => removeMutation.mutate()}
+            onClose={() => setRemoving(false)}
+          />
         </div>
       )}
 
@@ -135,7 +133,7 @@ function OpenRouterPanel() {
             saveMutation.mutate(apiKey)
           }}
         >
-          <Label htmlFor="openrouter-key">API key</Label>
+          <Label htmlFor="openrouter-key">{t.providers.key}</Label>
           <div className="flex gap-2">
             <Input
               id="openrouter-key"
@@ -149,25 +147,25 @@ function OpenRouterPanel() {
             />
             <Button type="submit" disabled={saveMutation.isPending || apiKey.trim().length < 10}>
               {saveMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save key
+              {t.providers.saveKey}
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">
-            Create a key at{' '}
+          <p className="text-[13px] text-muted-foreground">
+            {t.providers.keyHelpBefore}{' '}
             <a
               href="https://openrouter.ai/keys"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-brand underline underline-offset-4"
+              className="underline underline-offset-4"
             >
               openrouter.ai/keys
             </a>
-            . Scio checks it with OpenRouter before saving.
+            {t.providers.keyHelpAfter}
           </p>
           {isEditing && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => setIsEditing(false)}>
-              Cancel
-            </Button>
+            <button type="button" className={textButtonClass} onClick={() => setIsEditing(false)}>
+              {t.cancel}
+            </button>
           )}
         </form>
       )}
@@ -207,7 +205,7 @@ function Step({
         {state === 'done' ? <Check className="h-3.5 w-3.5" /> : number}
       </span>
       <div className="min-w-0 flex-1 pt-0.5">
-        <h3 className={cn('text-sm font-medium', state === 'upcoming' && 'text-muted-foreground')}>
+        <h3 className={cn('font-medium tracking-normal', state === 'upcoming' && 'text-muted-foreground')}>
           {title}
         </h3>
         {state === 'current' && children && <div className="mt-2 space-y-3">{children}</div>}
@@ -216,13 +214,11 @@ function Step({
   )
 }
 
-const timeOfDay = (date: Date) => date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-
 /** "today at 18:00" or "Wed 09:00" in the browser's time zone. */
 function formatReset(value: string): string {
   const date = parseApiDate(value)
-  if (date.toDateString() === new Date().toDateString()) return `today at ${timeOfDay(date)}`
-  return `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${timeOfDay(date)}`
+  if (date.toDateString() === new Date().toDateString()) return t.todayAt(formatTime(date))
+  return `${date.toLocaleDateString(locale(), { weekday: 'short' })} ${formatTime(date)}`
 }
 
 function UsageMeter({ label, usageWindow }: { label: string; usageWindow: ClaudeUsageWindow | null }) {
@@ -230,28 +226,28 @@ function UsageMeter({ label, usageWindow }: { label: string; usageWindow: Claude
   const percent = Math.round(usageWindow.utilization * 100)
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-4 text-sm">
+      <div className="flex items-baseline justify-between gap-4">
         <span>{label}</span>
-        <span className="font-medium tabular-nums">{percent}% used</span>
+        <span className="font-medium tabular-nums">{t.providers.usageUsed(percent)}</span>
       </div>
       <div
         role="progressbar"
-        aria-label={`${label} used`}
+        aria-label={t.providers.usageLabel(label)}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted"
+        className="mt-2 h-[3px] bg-muted"
       >
         <div
           className={cn(
-            'h-full rounded-full transition-[width]',
+            'h-full transition-[width]',
             percent >= 90 ? 'bg-destructive' : percent >= 75 ? 'bg-warning' : 'bg-brand'
           )}
           style={{ width: `${Math.min(percent, 100)}%` }}
         />
       </div>
       {usageWindow.resets_at && (
-        <p className="mt-1 text-xs text-muted-foreground">Resets {formatReset(usageWindow.resets_at)}</p>
+        <p className="mt-1.5 text-[13px] text-muted-foreground">{t.providers.usageResets(formatReset(usageWindow.resets_at))}</p>
       )}
     </div>
   )
@@ -267,26 +263,24 @@ function PlanUsage({
   isRefreshing: boolean
 }) {
   return (
-    <div className="mt-6 max-w-lg space-y-4 border-t pt-5">
-      <h3 className="text-sm font-semibold">Plan usage</h3>
+    <div className="mt-8 max-w-lg space-y-5">
+      <h3 className="font-semibold">{t.providers.usage}</h3>
       {usage ? (
         <>
-          <UsageMeter label="Current 5-hour window" usageWindow={usage.five_hour} />
-          <UsageMeter label="This week" usageWindow={usage.seven_day} />
+          <UsageMeter label={t.providers.usageFiveHours} usageWindow={usage.five_hour} />
+          <UsageMeter label={t.providers.usageWeek} usageWindow={usage.seven_day} />
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          No usage data yet. It updates with every generation.
-        </p>
+        <p className="text-muted-foreground">{t.providers.usageNone}</p>
       )}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Button variant="outline" size="sm" disabled={isRefreshing} onClick={onRefresh}>
+      <div className="space-y-2">
+        <Button variant="outline" disabled={isRefreshing} onClick={onRefresh}>
           {isRefreshing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Check now
+          {t.providers.usageCheck}
         </Button>
-        <p className="text-xs text-muted-foreground">
-          {usage && <>Updated at {timeOfDay(parseApiDate(usage.checked_at))}. </>}
-          Checking sends a tiny request that counts toward your limits.
+        <p className="text-[13px] text-muted-foreground">
+          {usage && t.providers.usageChecked(formatTime(usage.checked_at))}
+          {t.providers.usageCheckNote}
         </p>
       </div>
     </div>
@@ -299,6 +293,7 @@ function ClaudePanel() {
   const queryClient = useQueryClient()
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [code, setCode] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
 
   const { data: status, isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.claudeStatus,
@@ -313,15 +308,15 @@ function ClaudePanel() {
     mutationFn: providersApi.installClaude,
     onSuccess: (next) => {
       setStatus(next)
-      toast.success('Claude Code installed.')
+      toast.success(t.providers.installed)
     },
-    onError: (err) => toast.error(errorMessage(err, 'Could not install Claude Code.')),
+    onError: (err) => toast.error(errorMessage(err, t.providers.installFailed)),
   })
 
   const startMutation = useMutation({
     mutationFn: providersApi.startClaudeLogin,
     onSuccess: ({ url }) => setLoginUrl(url),
-    onError: (err) => toast.error(errorMessage(err, 'Could not start the sign-in.')),
+    onError: (err) => toast.error(errorMessage(err, t.providers.startFailed)),
   })
 
   const completeMutation = useMutation({
@@ -332,13 +327,13 @@ function ClaudePanel() {
       setCode('')
       // The first sign-in adds the subscription models
       queryClient.invalidateQueries({ queryKey: queryKeys.models })
-      toast.success('Claude subscription connected.')
+      toast.success(t.providers.claudeConnected)
     },
     onError: (err) => {
       // The CLI ends the sign-in on a rejected code: start over
       setLoginUrl(null)
       setCode('')
-      toast.error(errorMessage(err, 'Sign-in failed.'))
+      toast.error(errorMessage(err, t.providers.signInFailed))
     },
   })
 
@@ -349,60 +344,58 @@ function ClaudePanel() {
       setLoginUrl(null)
       setCode('')
     },
-    onError: (err) => toast.error(errorMessage(err, 'Could not cancel the sign-in.')),
+    onError: (err) => toast.error(errorMessage(err, t.providers.cancelFailed)),
   })
 
   const usageMutation = useMutation({
     mutationFn: providersApi.refreshClaudeUsage,
     onSuccess: setStatus,
-    onError: (err) => toast.error(errorMessage(err, 'Could not check the usage.')),
+    onError: (err) => toast.error(errorMessage(err, t.providers.usageFailed)),
   })
 
   const logoutMutation = useMutation({
     mutationFn: providersApi.logoutClaude,
     onSuccess: (next) => {
       setStatus(next)
-      toast.success('Signed out of Claude.')
+      toast.success(t.providers.signedOut('Claude'))
     },
-    onError: (err) => toast.error(errorMessage(err, 'Could not sign out.')),
+    onError: (err) => toast.error(errorMessage(err, t.providers.signOutFailed)),
   })
 
   if (isLoading || error || !status) {
     return <QueryState loading={isLoading} error={error} onRetry={refetch} />
   }
 
-  const description =
-    'Generate with the Claude models included in your Claude plan instead of paying per use. Generations count toward the same usage limits as the rest of your Claude use.'
+  const description = t.providers.claudeText
 
   if (status.logged_in) {
     return (
-      <ProviderPanel title="Claude subscription" connected description={description}>
-        <dl className="grid max-w-lg grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">Account</dt>
-          <dd className="truncate">{status.email ?? 'Unknown'}</dd>
-          <dt className="text-muted-foreground">Plan</dt>
-          <dd>{PLAN_NAMES[status.subscription_type ?? ''] ?? status.subscription_type ?? 'Unknown'}</dd>
+      <ProviderPanel title={t.providers.claude} connected description={description}>
+        <dl className="grid max-w-lg grid-cols-[auto_1fr] gap-x-6 gap-y-1.5">
+          <dt className="text-muted-foreground">{t.providers.account}</dt>
+          <dd className="truncate">{status.email ?? t.providers.unknown}</dd>
+          <dt className="text-muted-foreground">{t.providers.plan}</dt>
+          <dd>{PLAN_NAMES[status.subscription_type ?? ''] ?? status.subscription_type ?? t.providers.unknown}</dd>
           <dt className="text-muted-foreground">Claude Code</dt>
-          <dd className="tabular-nums">{status.version ?? 'Unknown'}</dd>
+          <dd className="tabular-nums">{status.version ?? t.providers.unknown}</dd>
         </dl>
-        <p className="mt-4 max-w-2xl text-sm text-muted-foreground">
-          The models marked “subscription” are listed under AI models and can be picked when
-          creating tests and flashcards.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-4"
-          disabled={logoutMutation.isPending}
-          onClick={() => {
-            if (confirm('Sign out of Claude? Subscription models stop working until you sign in again.')) {
-              logoutMutation.mutate()
-            }
-          }}
+        <p className="mt-4 max-w-[65ch] text-[13px] text-muted-foreground">{t.providers.planModels}</p>
+        <button
+          type="button"
+          className={cn(textButtonClass, 'mt-2')}
+          onClick={() => setSigningOut(true)}
         >
-          {logoutMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Sign out
-        </Button>
+          {t.providers.signOut}
+        </button>
+        <ConfirmDialog
+          open={signingOut}
+          title={t.providers.signOutTitle('Claude')}
+          text={t.providers.signOutText}
+          action={t.providers.signOut}
+          pending={logoutMutation.isPending}
+          onConfirm={() => logoutMutation.mutate(undefined, { onSettled: () => setSigningOut(false) })}
+          onClose={() => setSigningOut(false)}
+        />
         <PlanUsage
           usage={status.usage}
           onRefresh={() => usageMutation.mutate()}
@@ -417,46 +410,45 @@ function ClaudePanel() {
   const codeState: StepState = loginUrl ? 'current' : 'upcoming'
 
   return (
-    <ProviderPanel title="Claude subscription" connected={false} description={description}>
+    <ProviderPanel title={t.providers.claude} connected={false} description={description}>
       <ol>
-        <Step number={1} state={installState} title="Install Claude Code">
+        <Step number={1} state={installState} title={t.providers.install}>
           {status.can_install ? (
             <>
-              <p className="max-w-2xl text-sm text-muted-foreground">
-                Scio talks to your subscription through Anthropic’s official Claude Code app.
-                It is downloaded once (about 200 MB) and keeps itself up to date.
+              <p className="max-w-[65ch] text-[13px] leading-5 text-muted-foreground">
+                {t.providers.installText}
               </p>
-              <Button size="sm" disabled={installMutation.isPending} onClick={() => installMutation.mutate()}>
+              <Button disabled={installMutation.isPending} onClick={() => installMutation.mutate()}>
                 {installMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {installMutation.isPending ? 'Installing, this can take a minute…' : 'Install Claude Code'}
+                {installMutation.isPending ? t.providers.installing : t.providers.install}
               </Button>
             </>
           ) : (
-            <p className="max-w-2xl text-sm text-muted-foreground">
-              Install Claude Code on the computer that runs Scio, then reload this page.
+            <p className="max-w-[65ch] text-[13px] leading-5 text-muted-foreground">
+              {t.providers.installManual}
             </p>
           )}
         </Step>
 
-        <Step number={2} state={signInState} title="Sign in at Anthropic">
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Opens Anthropic’s sign-in page. You sign in there, so Scio never sees your password.
+        <Step number={2} state={signInState} title={t.providers.signInAt('Anthropic')}>
+          <p className="max-w-[65ch] text-[13px] leading-5 text-muted-foreground">
+            {t.providers.signInAnthropic}
           </p>
-          <Button size="sm" disabled={startMutation.isPending} onClick={() => startMutation.mutate()}>
+          <Button disabled={startMutation.isPending} onClick={() => startMutation.mutate()}>
             {startMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Start sign-in
+            {t.providers.startSignIn}
           </Button>
         </Step>
 
-        <Step number={3} state={codeState} title="Paste the code from Anthropic" isLast>
-          <Button asChild size="sm" variant="outline">
+        <Step number={3} state={codeState} title={t.providers.pasteCode} isLast>
+          <Button asChild variant="outline">
             <a href={loginUrl ?? undefined} target="_blank" rel="noopener noreferrer">
-              Open Anthropic sign-in
+              {t.providers.openSignIn('Anthropic')}
               <ExternalLink className="ml-2 h-3.5 w-3.5" />
             </a>
           </Button>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            After you sign in, Anthropic shows a code. Copy it and paste it here.
+          <p className="max-w-[65ch] text-[13px] leading-5 text-muted-foreground">
+            {t.providers.pasteCodeText}
           </p>
           <form
             className="flex max-w-md gap-2"
@@ -466,7 +458,7 @@ function ClaudePanel() {
             }}
           >
             <Label htmlFor="claude-code" className="sr-only">
-              Code from Anthropic
+              {t.providers.code}
             </Label>
             <Input
               id="claude-code"
@@ -474,22 +466,22 @@ function ClaudePanel() {
               spellCheck={false}
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              placeholder="Paste code"
+              placeholder={t.providers.codePlaceholder}
               required
             />
             <Button type="submit" disabled={completeMutation.isPending || !code.trim()}>
               {completeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Connect
+              {t.providers.connect}
             </Button>
           </form>
-          <Button
-            variant="ghost"
-            size="sm"
+          <button
+            type="button"
+            className={textButtonClass}
             disabled={cancelMutation.isPending}
             onClick={() => cancelMutation.mutate()}
           >
-            Start over
-          </Button>
+            {t.providers.startOver}
+          </button>
         </Step>
       </ol>
     </ProviderPanel>
@@ -500,6 +492,7 @@ function ChatGPTPanel() {
   const queryClient = useQueryClient()
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [callbackUrl, setCallbackUrl] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
 
   const { data: status, isLoading, error, refetch } = useQuery({
     queryKey: queryKeys.chatgptStatus,
@@ -515,7 +508,7 @@ function ChatGPTPanel() {
   const startMutation = useMutation({
     mutationFn: providersApi.startChatGPTLogin,
     onSuccess: ({ url }) => setLoginUrl(url),
-    onError: (err) => toast.error(errorMessage(err, 'Could not start the sign-in.')),
+    onError: (err) => toast.error(errorMessage(err, t.providers.startFailed)),
   })
 
   const completeMutation = useMutation({
@@ -525,10 +518,10 @@ function ChatGPTPanel() {
       resetLogin()
       // The first sign-in adds the subscription models
       queryClient.invalidateQueries({ queryKey: queryKeys.models })
-      toast.success('ChatGPT subscription connected.')
+      toast.success(t.providers.chatgptConnected)
     },
     onError: async (err) => {
-      toast.error(errorMessage(err, 'Sign-in failed.'))
+      toast.error(errorMessage(err, t.providers.signInFailed))
       // A wrong paste keeps the sign-in open; any other failure ends it
       const { data: next } = await refetch()
       if (!next?.login_pending) resetLogin()
@@ -541,19 +534,19 @@ function ChatGPTPanel() {
       setStatus(next)
       resetLogin()
     },
-    onError: (err) => toast.error(errorMessage(err, 'Could not cancel the sign-in.')),
+    onError: (err) => toast.error(errorMessage(err, t.providers.cancelFailed)),
   })
 
   const logoutMutation = useMutation({
     mutationFn: providersApi.logoutChatGPT,
     onSuccess: (next) => {
       setStatus(next)
-      toast.success('Signed out of ChatGPT.')
+      toast.success(t.providers.signedOut('ChatGPT'))
     },
     onError: (err) => {
       // Scio deletes its sign-in even when OpenAI cannot confirm the sign-out
       queryClient.invalidateQueries({ queryKey: queryKeys.chatgptStatus })
-      toast.error(errorMessage(err, 'Could not sign out.'))
+      toast.error(errorMessage(err, t.providers.signOutFailed))
     },
   })
 
@@ -561,69 +554,65 @@ function ChatGPTPanel() {
     return <QueryState loading={isLoading} error={error} onRetry={refetch} />
   }
 
-  const description =
-    'Generate with the GPT models included in your ChatGPT plan instead of paying per use. Generations count toward the same usage limits as the rest of your ChatGPT use.'
+  const description = t.providers.chatgptText
 
   if (status.logged_in) {
     return (
-      <ProviderPanel title="ChatGPT subscription" connected description={description}>
-        <dl className="grid max-w-lg grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">Account</dt>
-          <dd className="truncate">{status.email ?? 'Unknown'}</dd>
+      <ProviderPanel title={t.providers.chatgpt} connected description={description}>
+        <dl className="grid max-w-lg grid-cols-[auto_1fr] gap-x-6 gap-y-1.5">
+          <dt className="text-muted-foreground">{t.providers.account}</dt>
+          <dd className="truncate">{status.email ?? t.providers.unknown}</dd>
         </dl>
-        <p className="mt-4 max-w-2xl text-sm text-muted-foreground">
-          The models marked “subscription” are listed under AI models and can be picked when
-          creating tests and flashcards. OpenAI does not share usage numbers with other apps: see
-          them in ChatGPT under Settings → Usage, where you can also set a weekly limit for Scio.
+        <p className="mt-4 max-w-[65ch] text-[13px] text-muted-foreground">
+          {t.providers.planModels} {t.providers.chatgptUsage}
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-4"
-          disabled={logoutMutation.isPending}
-          onClick={() => {
-            if (confirm('Sign out of ChatGPT? Subscription models stop working until you sign in again.')) {
-              logoutMutation.mutate()
-            }
-          }}
+        <button
+          type="button"
+          className={cn(textButtonClass, 'mt-2')}
+          onClick={() => setSigningOut(true)}
         >
-          {logoutMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Sign out
-        </Button>
+          {t.providers.signOut}
+        </button>
+        <ConfirmDialog
+          open={signingOut}
+          title={t.providers.signOutTitle('ChatGPT')}
+          text={t.providers.signOutText}
+          action={t.providers.signOut}
+          pending={logoutMutation.isPending}
+          onConfirm={() => logoutMutation.mutate(undefined, { onSettled: () => setSigningOut(false) })}
+          onClose={() => setSigningOut(false)}
+        />
       </ProviderPanel>
     )
   }
 
   return (
-    <ProviderPanel title="ChatGPT subscription" connected={false} description={description}>
+    <ProviderPanel title={t.providers.chatgpt} connected={false} description={description}>
       <ol>
-        <Step number={1} state={loginUrl ? 'done' : 'current'} title="Sign in at OpenAI">
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Opens OpenAI’s sign-in page. You sign in there and allow Scio to use your plan, so
-            Scio never sees your password.
+        <Step number={1} state={loginUrl ? 'done' : 'current'} title={t.providers.signInAt('OpenAI')}>
+          <p className="max-w-[65ch] text-[13px] leading-5 text-muted-foreground">
+            {t.providers.signInOpenAI}
           </p>
-          <Button size="sm" disabled={startMutation.isPending} onClick={() => startMutation.mutate()}>
+          <Button disabled={startMutation.isPending} onClick={() => startMutation.mutate()}>
             {startMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            Start sign-in
+            {t.providers.startSignIn}
           </Button>
         </Step>
 
         <Step
           number={2}
           state={loginUrl ? 'current' : 'upcoming'}
-          title="Paste the address from your browser"
+          title={t.providers.pasteAddress}
           isLast
         >
-          <Button asChild size="sm" variant="outline">
+          <Button asChild variant="outline">
             <a href={loginUrl ?? undefined} target="_blank" rel="noopener noreferrer">
-              Open OpenAI sign-in
+              {t.providers.openSignIn('OpenAI')}
               <ExternalLink className="ml-2 h-3.5 w-3.5" />
             </a>
           </Button>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            After you allow Scio, the browser tab shows a page that cannot be reached. That is
-            expected. Copy the whole address from the address bar (it starts with
-            http://127.0.0.1:1455) and paste it here.
+          <p className="max-w-[65ch] text-[13px] leading-5 text-muted-foreground">
+            {t.providers.pasteAddressText}
           </p>
           <form
             className="flex max-w-md gap-2"
@@ -633,7 +622,7 @@ function ChatGPTPanel() {
             }}
           >
             <Label htmlFor="chatgpt-callback" className="sr-only">
-              Address from your browser
+              {t.providers.address}
             </Label>
             <Input
               id="chatgpt-callback"
@@ -646,17 +635,17 @@ function ChatGPTPanel() {
             />
             <Button type="submit" disabled={completeMutation.isPending || !callbackUrl.trim()}>
               {completeMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Connect
+              {t.providers.connect}
             </Button>
           </form>
-          <Button
-            variant="ghost"
-            size="sm"
+          <button
+            type="button"
+            className={textButtonClass}
             disabled={cancelMutation.isPending}
             onClick={() => cancelMutation.mutate()}
           >
-            Start over
-          </Button>
+            {t.providers.startOver}
+          </button>
         </Step>
       </ol>
     </ProviderPanel>
@@ -665,11 +654,11 @@ function ChatGPTPanel() {
 
 export default function ProvidersSettings() {
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
-      <SectionTabs tabs={settingsTabs} label="Settings section" />
+    <div>
       <PageHeader
-        title="AI providers"
-        description="Connect the services that generate your tests and flashcards."
+        back={{ to: '/settings', label: t.nav.settings }}
+        title={t.providers.title}
+        description={t.providers.intro}
       />
       <OpenRouterPanel />
       <ClaudePanel />

@@ -15,6 +15,8 @@ class SessionInfo(BaseModel):
     required: bool
     username: str | None = None
     other_sessions: int = 0
+    # For devices that have not chosen one; None: the browser decides
+    default_language: Literal["de", "en"] | None = None
 
 
 # Upper limits only keep the work small; the rules are in services/auth.py

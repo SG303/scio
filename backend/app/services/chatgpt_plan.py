@@ -36,6 +36,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse
 import httpx
 
 from app.config import get_settings
+from app.errors import UserError
 from app.models import utc_now
 
 logger = logging.getLogger(__name__)
@@ -206,7 +207,9 @@ def _decode_jwt_payload(token: str) -> dict[str, Any]:
         payload += "=" * (-len(payload) % 4)
         return json.loads(base64.urlsafe_b64decode(payload))
     except (IndexError, ValueError):
-        raise ValueError("OpenAI returned an unreadable sign-in token. Please try again.")
+        raise UserError(
+            "chatgpt_login_failed", "OpenAI returned an unreadable sign-in token. Please try again."
+        )
 
 
 def _validate_id_token(id_token: str, client_id: str, nonce: str) -> dict[str, Any]:
@@ -226,7 +229,9 @@ def _validate_id_token(id_token: str, client_id: str, nonce: str) -> dict[str, A
         or float(claims.get("exp", 0)) < time.time()
         or not claims.get("sub")
     ):
-        raise ValueError("OpenAI returned an invalid sign-in token. Please try again.")
+        raise UserError(
+            "chatgpt_login_failed", "OpenAI returned an invalid sign-in token. Please try again."
+        )
     return claims
 
 
@@ -265,29 +270,41 @@ async def complete_login(callback_url: str) -> None:
     global _pending
     pending = _pending
     if pending is None:
-        raise ValueError("No sign-in in progress. Please start the sign-in again.")
+        raise UserError(
+            "login_not_running", "No sign-in in progress. Please start the sign-in again."
+        )
 
     query = dict(parse_qsl(urlparse(callback_url.strip()).query))
     if query.get("state") != pending.state:
-        raise ValueError(
+        raise UserError(
+            "chatgpt_wrong_address",
             "This address does not belong to the current sign-in. Copy the whole address "
-            "from the browser after signing in, or start over."
+            "from the browser after signing in, or start over.",
         )
     _pending = None
     if "error" in query:
-        raise ValueError(f"OpenAI did not allow the sign-in ({query['error']}).")
+        raise UserError(
+            "chatgpt_login_refused", f"OpenAI did not allow the sign-in ({query['error']})."
+        )
     code = query.get("code")
     if not code:
-        raise ValueError("The address contains no sign-in code. Please start over.")
+        raise UserError(
+            "chatgpt_login_failed", "The address contains no sign-in code. Please start over."
+        )
 
     issued = query.get("client_id")
     if pending.client_id is None:
         if not issued or issued == DYNAMIC_CLIENT_ID:
-            raise ValueError("OpenAI did not finish registering Scio. Please start over.")
+            raise UserError(
+                "chatgpt_login_failed", "OpenAI did not finish registering Scio. Please start over."
+            )
         client_id = issued
     else:
         if issued and issued != pending.client_id:
-            raise ValueError("OpenAI returned a different app registration. Please start over.")
+            raise UserError(
+                "chatgpt_login_failed",
+                "OpenAI returned a different app registration. Please start over.",
+            )
         client_id = pending.client_id
 
     response = await _post_token(
@@ -302,13 +319,16 @@ async def complete_login(callback_url: str) -> None:
     )
     if response.status_code != 200:
         logger.error("ChatGPT code exchange failed: HTTP %s", response.status_code)
-        raise ValueError("OpenAI rejected the sign-in code. Please start over.")
+        raise UserError(
+            "chatgpt_login_failed", "OpenAI rejected the sign-in code. Please start over."
+        )
     tokens = response.json()
 
     if PLAN_SCOPE not in _scopes(tokens.get("scope") or query.get("scope")):
-        raise ValueError(
+        raise UserError(
+            "chatgpt_no_plan_usage",
             "The sign-in did not allow Scio to use your ChatGPT plan. Start over and "
-            "allow plan usage on OpenAI's page."
+            "allow plan usage on OpenAI's page.",
         )
     claims = _validate_id_token(tokens.get("id_token") or "", client_id, pending.nonce)
 
@@ -324,7 +344,7 @@ async def _access_token(force_refresh: bool = False) -> str:
     async with _token_lock:
         creds = _read_json(CREDENTIALS_FILE)
         if not creds:
-            raise ValueError(NOT_CONNECTED_MESSAGE)
+            raise UserError("chatgpt_not_connected", NOT_CONNECTED_MESSAGE)
         if not force_refresh and creds["expires_at"] - time.time() > REFRESH_MARGIN_SECONDS:
             return creds["access_token"]
 
@@ -346,11 +366,15 @@ async def _access_token(force_refresh: bool = False) -> str:
             if error in TERMINAL_REFRESH_ERRORS:
                 logger.warning("ChatGPT refresh token is no longer valid (%s)", error)
                 _delete_credentials()
-                raise ValueError(
-                    "The ChatGPT sign-in has expired. Sign in again under Settings → AI providers."
+                raise UserError(
+                    "chatgpt_expired",
+                    "The ChatGPT sign-in has expired. Sign in again under Settings → AI providers.",
                 )
             logger.error("ChatGPT token refresh failed: HTTP %s", response.status_code)
-            raise ValueError("Could not renew the ChatGPT sign-in. Please try again later.")
+            raise UserError(
+                "chatgpt_renew_failed",
+                "Could not renew the ChatGPT sign-in. Please try again later.",
+            )
 
         tokens = response.json()
         _store_tokens(
@@ -385,9 +409,10 @@ async def logout() -> None:
             raise ValueError(f"HTTP {response.status_code}")
     except (httpx.HTTPError, ValueError, KeyError) as e:
         logger.warning("Could not revoke the ChatGPT sign-in at OpenAI: %s", e)
-        raise ValueError(
+        raise UserError(
+            "chatgpt_logout_unconfirmed",
             "Signed out of Scio, but OpenAI could not confirm it. To be sure, disconnect Scio "
-            "in ChatGPT under Settings → Connected apps."
+            "in ChatGPT under Settings → Connected apps.",
         )
 
 
@@ -463,12 +488,14 @@ def _completed_text(event: dict[str, Any]) -> str:
     )
 
 
-def _error_message(code: str | None, message: str | None) -> str:
+def _plan_error(code: str | None, message: str | None) -> UserError:
     if code == "subscription_sharing_usage_limit_exceeded":
-        return USAGE_LIMIT_MESSAGE
+        return UserError("chatgpt_limit", USAGE_LIMIT_MESSAGE)
     if code == "subscription_sharing_user_not_eligible":
-        return "Your ChatGPT plan cannot be used in other apps."
-    return f"ChatGPT subscription error: {message or code or 'unknown error'}"
+        return UserError("chatgpt_not_eligible", "Your ChatGPT plan cannot be used in other apps.")
+    return UserError(
+        "chatgpt_error", f"ChatGPT subscription error: {message or code or 'unknown error'}"
+    )
 
 
 async def _stream_response(token: str, payload: dict[str, Any]) -> tuple[int, str, str | None]:
@@ -537,14 +564,14 @@ async def chat_completion(model_id: str, system_prompt: str, user_prompt: str) -
             payload.pop("text")
             status, text, error = await _stream_response(token, payload)
     except httpx.TimeoutException:
-        raise ValueError("ChatGPT did not answer in time. Please try again.")
+        raise UserError("chatgpt_timeout", "ChatGPT did not answer in time. Please try again.")
     except httpx.HTTPError as e:
-        raise ValueError(f"Could not reach ChatGPT: {e}")
+        raise UserError("chatgpt_unreachable", f"Could not reach ChatGPT: {e}")
 
     if error is not None:
         code, message = _parse_error(error)
         logger.error("ChatGPT subscription error (HTTP %s): %s %s", status, code, message)
         if status == 401:
-            raise ValueError(NOT_CONNECTED_MESSAGE)
-        raise ValueError(_error_message(code, message))
+            raise UserError("chatgpt_not_connected", NOT_CONNECTED_MESSAGE)
+        raise _plan_error(code, message)
     return text

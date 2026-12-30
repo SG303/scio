@@ -15,11 +15,11 @@ export function StepIndicator({ steps, current, className }: StepIndicatorProps)
         const step = i + 1
         const reached = step <= current
         return (
-          <li key={label} className="min-w-0 space-y-2" aria-current={step === current ? 'step' : undefined}>
-            <div className={cn('h-1 rounded-full transition-colors', reached ? 'bg-brand' : 'bg-border')} />
+          <li key={label} className="min-w-0 space-y-1.5" aria-current={step === current ? 'step' : undefined}>
+            <div className={cn('h-[3px] transition-colors', reached ? 'bg-brand' : 'bg-secondary')} />
             <p
               className={cn(
-                'truncate text-xs',
+                'truncate text-[13px]',
                 step === current ? 'font-medium text-foreground' : 'text-muted-foreground'
               )}
             >

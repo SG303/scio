@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { AuthField } from '@/components/auth/AuthField'
 import { Button } from '@/components/ui/button'
+import { t } from '@/lib/i18n'
 import { ApiError, authApi } from '@/services/api'
 
 /** User name and password: on the sign-in page, in the settings and in the sheet. */
@@ -31,7 +32,7 @@ export function SignInForm({
         // A wrong password is typed again from scratch
         if (err.code === 'invalid_credentials') setPassword('')
       } else {
-        setError('Scio cannot be reached. Check your connection and try again.')
+        setError(t.unreachable)
       }
     } finally {
       setBusy(false)
@@ -41,7 +42,7 @@ export function SignInForm({
   return (
     <form onSubmit={submit} className="space-y-4">
       <AuthField
-        label="User name"
+        label={t.account.username}
         name="username"
         autoComplete="username"
         autoCapitalize="none"
@@ -50,7 +51,7 @@ export function SignInForm({
       />
       <AuthField
         ref={passwordRef}
-        label="Password"
+        label={t.account.password}
         name="password"
         type="password"
         autoComplete="current-password"
@@ -60,7 +61,7 @@ export function SignInForm({
       />
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
         <Button type="submit" className="h-11" disabled={busy}>
-          Sign in
+          {t.signIn}
         </Button>
         {children}
       </div>

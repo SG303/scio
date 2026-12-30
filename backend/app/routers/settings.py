@@ -1,11 +1,12 @@
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
+from app.errors import ApiError, api_error
 from app.models import AIModel, Setting
 from app.schemas.settings import (
     AppSettingsResponse,
@@ -56,7 +57,7 @@ async def update_app_settings(payload: AppSettingsUpdate, db: AsyncSession = Dep
         if payload.default_ai_model_id is not None:
             model = await db.get(AIModel, payload.default_ai_model_id)
             if model is None or not model.is_enabled:
-                raise HTTPException(status_code=400, detail="AI model not available")
+                raise ApiError(400, "model_unavailable", "AI model not available")
         await set_default_ai_model_id(db, payload.default_ai_model_id)
 
     await db.commit()
@@ -68,7 +69,7 @@ async def list_backups():
     """List the automatic database backups, newest first."""
     # In a thread: BACKUP_DIR can be a slow network drive
     backups = await asyncio.to_thread(db_backup.list_backups, get_settings().database_path)
-    return BackupListResponse(backups=backups)
+    return BackupListResponse(backups=backups, last_failure=db_backup.last_failure)
 
 
 @router.post("/backups", response_model=BackupCreateResponse)
@@ -77,8 +78,5 @@ async def create_backup():
     try:
         info = await db_backup.create_backup(get_settings().database_path)
     except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Database backup failed: {error}",
-        )
+        raise api_error(500, error, "backup_failed", f"Database backup failed: {error}")
     return BackupCreateResponse(backup=info)

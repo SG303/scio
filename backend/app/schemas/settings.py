@@ -11,10 +11,17 @@ class BackupInfo(BaseModel):
     created_at: str
 
 
+class BackupFailure(BaseModel):
+    failed_at: str
+    reason: str
+
+
 class BackupListResponse(BaseModel):
     """All database backups, newest first."""
 
     backups: list[BackupInfo]
+    # Set while the latest attempt failed
+    last_failure: BackupFailure | None = None
 
 
 class BackupCreateResponse(BaseModel):

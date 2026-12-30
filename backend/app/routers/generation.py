@@ -9,8 +9,9 @@ param and report progress into the in-memory store; the frontend polls
 
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
+from app.errors import ApiError
 from app.services import generation_progress
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,7 @@ async def get_progress(token: str):
     """Poll a generation's progress (404 once the token expired)."""
     entry = generation_progress.get(token)
     if entry is None:
-        raise HTTPException(status_code=404, detail="Unknown or expired progress token")
+        raise ApiError(404, "progress_unknown", "Unknown or expired progress token")
     return entry
 
 
@@ -37,10 +38,7 @@ async def cancel_generation(token: str):
     """
     cancellation_status = generation_progress.cancel(token)
     if cancellation_status is None:
-        raise HTTPException(status_code=404, detail="Unknown or expired progress token")
+        raise ApiError(404, "progress_unknown", "Unknown or expired progress token")
     if cancellation_status != "cancellation_requested":
-        raise HTTPException(
-            status_code=409,
-            detail=f"Generation is already {cancellation_status}",
-        )
+        raise ApiError(409, "generation_over", f"Generation is already {cancellation_status}")
     return {"status": cancellation_status}

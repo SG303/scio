@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test, toast } from './fixtures'
+import { card, expect, test, toast } from './fixtures'
 
 const PASSWORD = 'demo-password'
 
@@ -23,10 +23,9 @@ async function signIn(page: Page, password = PASSWORD) {
   await answered
 }
 
-const answerCard = (page: Page) => page.getByRole('button', { name: 'Show answer' })
 async function rate(page: Page, question: string, rating: string) {
-  await expect(answerCard(page)).toContainText(question)
-  await answerCard(page).click()
+  await expect(card(page)).toContainText(question)
+  await card(page).click()
   await page.getByRole('button', { name: new RegExp(`^${rating}`) }).click()
 }
 /** Ratings of deck 1 on the server; the browser of the test must be signed in. */
@@ -77,7 +76,7 @@ test.describe('while signing in is optional', () => {
   test('Scio works as before without an account and after an expiry', async ({ page }) => {
     await page.goto('/flashcards/1/study')
     await rate(page, 'Red Planet', 'Good')
-    await expect(answerCard(page)).toContainText('third planet')
+    await expect(card(page)).toContainText('third planet')
     await expect(sheet(page)).toHaveCount(0)
 
     await server(page, { account: true })
@@ -95,6 +94,7 @@ test('a key for another program: create, use, revoke', async ({ page, playwright
   await server(page, { account: true })
   await page.goto('/settings/account')
   await signIn(page)
+  await page.getByRole('link', { name: 'API keys' }).click()
   await page.getByRole('button', { name: 'New key' }).click()
   await page.getByLabel('For which program?').fill('life-hub')
   await page.getByRole('button', { name: 'Create key' }).click()
@@ -148,7 +148,7 @@ test.describe('once signing in is required', () => {
     await page.goto('/flashcards/1/study')
     await signIn(page)
     await rate(page, 'Red Planet', 'Good')
-    await expect(answerCard(page)).toContainText('third planet')
+    await expect(card(page)).toContainText('third planet')
     const before = await stored(page)
 
     // First expiry: "Later", and studying goes on
@@ -174,14 +174,14 @@ test.describe('once signing in is required', () => {
 
     // Second expiry, on another deck: the same again, and signing in at once
     await page.goto('/flashcards/2/study')
-    await expect(answerCard(page)).toContainText('Norway')
+    await expect(card(page)).toContainText('Norway')
     await expire(page)
     await rate(page, 'Norway', 'Easy')
     await expect(sheet(page)).toBeVisible()
     await signIn(page)
     await expect(sheet(page)).toHaveCount(0)
     await expect(bar(page)).toHaveCount(0)
-    await expect(answerCard(page)).toContainText('Kenya')
+    await expect(card(page)).toContainText('Kenya')
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem('scio:offline:reviews')))
       .not.toMatch(/"clientReviewId":"[^"]+"}/)
@@ -216,16 +216,16 @@ test.describe('once signing in is required', () => {
     await signInRequired(page)
     await page.goto('/flashcards/1')
     await signIn(page)
-    await page.getByRole('button', { name: 'Add Card' }).click()
-    await page.getByLabel('Front (Question)').fill('Which planet is the coldest?')
-    await page.getByLabel('Back (Answer)').fill('Uranus')
+    await page.getByRole('button', { name: 'Add new card' }).click()
+    await page.getByLabel('Question').fill('Which planet is the coldest?')
+    await page.getByLabel('Answer').fill('Uranus')
     await expire(page)
-    const save = page.getByRole('dialog', { name: 'Add New Card' }).getByRole('button', { name: 'Add Card' })
+    const save = page.getByRole('dialog', { name: 'Add new card' }).getByRole('button', { name: 'Save' })
     await save.click()
 
     // "Later": the text is still there
     await sheet(page).getByRole('button', { name: 'Later' }).click()
-    await expect(page.getByLabel('Front (Question)')).toHaveValue('Which planet is the coldest?')
+    await expect(page.getByLabel('Question')).toHaveValue('Which planet is the coldest?')
     await save.click()
     await signIn(page, 'wrong-password')
     await expect(sheet(page).getByRole('alert')).toHaveText('User name or password is wrong.')
@@ -243,10 +243,13 @@ test.describe('once signing in is required', () => {
     await expect(page.getByText('Recent tests')).toBeVisible()
     for (const _ of ['first', 'second']) {
       await expire(page)
-      // Coming back to the tab refreshes what is shown
-      await page.clock.fastForward('06:00')
-      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
-      await expect(bar(page)).toBeVisible()
+      // Coming back to the tab refreshes what is shown. More than once, because
+      // answers to requests from before the expiry may still arrive.
+      await expect(async () => {
+        await page.clock.fastForward('06:00')
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })))
+        await expect(bar(page)).toBeVisible({ timeout: 1000 })
+      }).toPass()
       await expect(page.getByText('Recent tests')).toBeVisible()
       await expect(sheet(page)).toHaveCount(0)
       await bar(page).getByRole('button', { name: 'Sign in' }).click()
@@ -262,7 +265,7 @@ test.describe('once signing in is required', () => {
 
   test('signing in in another tab closes the sheet', async ({ page, context }) => {
     await signInRequired(page)
-    await page.goto('/settings')
+    await page.goto('/settings/models')
     await signIn(page)
     await expect(page.getByText('Verification model').first()).toBeVisible()
     await expire(page)
@@ -281,10 +284,10 @@ test.describe('once signing in is required', () => {
     await signInRequired(page)
     await page.goto('/flashcards/1/study')
     await signIn(page)
-    await expect(answerCard(page)).toBeVisible()
+    await expect(card(page)).toBeVisible()
     await page.route('**/api/**', (route) => route.abort())
     await rate(page, 'Red Planet', 'Good')
-    await expect(page.getByText('Offline — saved locally')).toBeVisible()
+    await expect(page.getByText('Offline, saved on this device')).toBeVisible()
     await expect(sheet(page)).toHaveCount(0)
     await page.unroute('**/api/**')
   })

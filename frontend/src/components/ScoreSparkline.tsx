@@ -1,3 +1,4 @@
+import { t } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
 interface ScoreSparklineProps {
@@ -35,7 +36,7 @@ export function ScoreSparkline({ scores, className }: ScoreSparklineProps) {
       viewBox={`0 0 ${width} ${height}`}
       className={cn('h-6 w-20', className)}
       role="img"
-      aria-label={`Recent scores: ${scores.join(', ')} percent`}
+      aria-label={t.templates.scoresOf(scores.join(', '))}
     >
       <polyline
         points={points}

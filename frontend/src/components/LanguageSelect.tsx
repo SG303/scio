@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { t } from '@/lib/i18n'
 import { LANGUAGE_MAX_LENGTH, LANGUAGE_PRESETS } from '@/lib/constants'
 
 const AUTO = '__auto'
@@ -14,6 +15,10 @@ type LanguageSelectProps = {
   onChange: (value: string) => void
   hint?: string
 }
+
+/** The stored name is English (it goes into the prompt); shown in the language of the device. */
+export const languageLabel = (language: string): string =>
+  language === '' ? t.create.languageAuto : (t.languages[language as keyof typeof t.languages] ?? language)
 
 /** Language of generated questions/cards: a few presets, "Other…" for any language. */
 export function LanguageSelect({ id, value, onChange, hint }: LanguageSelectProps) {
@@ -30,31 +35,31 @@ export function LanguageSelect({ id, value, onChange, hint }: LanguageSelectProp
 
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>Language</Label>
+      <Label htmlFor={id}>{t.create.language}</Label>
       <Select value={selectValue} onValueChange={handleSelect}>
         <SelectTrigger id={id}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={AUTO}>Same as the material</SelectItem>
+          <SelectItem value={AUTO}>{t.create.languageAuto}</SelectItem>
           {LANGUAGE_PRESETS.map((language) => (
             <SelectItem key={language} value={language}>
-              {language}
+              {languageLabel(language)}
             </SelectItem>
           ))}
-          <SelectItem value={OTHER}>Other…</SelectItem>
+          <SelectItem value={OTHER}>{t.create.languageOther}</SelectItem>
         </SelectContent>
       </Select>
       {isOther && (
         <Input
-          aria-label="Other language"
+          aria-label={t.create.languageOtherLabel}
           value={value}
           maxLength={LANGUAGE_MAX_LENGTH}
           onChange={(e) => onChange(e.target.value)}
-          placeholder="e.g., Portuguese"
+          placeholder={t.create.languageOtherPlaceholder}
         />
       )}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-[13px] text-muted-foreground">{hint}</p>}
     </div>
   )
 }

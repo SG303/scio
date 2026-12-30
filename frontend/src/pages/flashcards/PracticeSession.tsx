@@ -1,25 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, CheckCircle2, CloudOff, Info, Layers, Loader2, Pencil, RotateCcw, SearchX } from 'lucide-react'
+import { CloudOff, Loader2 } from 'lucide-react'
 import { SignedOutBar } from '@/components/auth/SignedOutBar'
-import { Progress } from '@/components/ui/progress'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/EmptyState'
 import { FlashcardStudy } from '@/components/flashcards/FlashcardStudy'
 import { ExplanationPanel } from '@/components/flashcards/ExplanationPanel'
 import { EditCardDialog, type CardContent } from '@/components/flashcards/EditCardDialog'
-import { NeedsAttentionBadge, NeedsAttentionHint } from '@/components/flashcards/NeedsAttention'
+import { RatingBreakdown } from '@/components/flashcards/RatingBreakdown'
+import { CardNotes, StudyHeader } from '@/components/flashcards/StudyHeader'
+import { FullPage } from '@/components/flashcards/FullPage'
+import { textButtonClass } from '@/components/List'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
-import { flashcardsApi } from '@/services/api'
-import { cn } from '@/lib/utils'
+import { ApiError, flashcardsApi } from '@/services/api'
+import { t } from '@/lib/i18n'
 import { queryKeys, studyQueueQueryOptions } from '@/lib/constants'
-import { ratingStyles } from '@/lib/studyColors'
 import {
-  PRACTICE_FILTER_LABELS,
-  PRACTICE_RATING_HINTS,
   parsePracticeTarget,
   practiceDecksKey,
+  practiceFilterLabel,
+  practiceRatingHint,
   practiceRemaining,
   ratePractice,
   startPractice,
@@ -38,7 +39,7 @@ export default function PracticeSession() {
   const target = parsePracticeTarget(searchParams.get('decks'), searchParams.get('filter'))
   const singleDeckId = target?.deckIds.length === 1 ? target.deckIds[0] : undefined
   const backPath = singleDeckId ? `/flashcards/${singleDeckId}` : '/flashcards'
-  const backLabel = singleDeckId ? 'Back to deck' : 'Back to decks'
+  const backLabel = singleDeckId ? t.study.toDeck : t.study.toDecks
   const online = useOnlineStatus()
 
   const {
@@ -76,15 +77,10 @@ export default function PracticeSession() {
   const [panelOpen, setPanelOpen] = useState(false)
   const [editingCard, setEditingCard] = useState<FlashcardStudyType | null>(null)
   const [cardEdits, setCardEdits] = useState<Record<number, CardContent>>({})
-  const cardAreaRef = useRef<HTMLDivElement>(null)
 
   const withEdits = (card: FlashcardStudyType) => ({ ...card, ...cardEdits[card.id] })
   const current = practice?.current ? withEdits(practice.current) : null
   const currentKey = current && practice ? `${current.id}-${practice.reviewsDone}` : null
-
-  useEffect(() => {
-    cardAreaRef.current?.scrollTo({ top: 0 })
-  }, [currentKey])
 
   // Esc leaves the round; an open explanation or edit dialog closes first
   useEffect(() => {
@@ -104,68 +100,62 @@ export default function PracticeSession() {
     setPanelOpen(false)
   }
 
-  const fullScreen = 'fixed inset-0 bg-background z-50 flex flex-col items-center justify-center p-4'
   const backButton = (
     <Button variant="outline" onClick={() => navigate(backPath)}>
-      <ArrowLeft className="h-4 w-4 mr-2" />
       {backLabel}
     </Button>
   )
 
   if (!target) {
     return (
-      <div className={fullScreen}>
-        <EmptyState
-          icon={Layers}
-          title="No decks selected"
-          description="Open a deck, or tick decks in the deck list, and choose Practice."
-          className="border-0"
-          action={backButton}
-        />
-      </div>
+      <FullPage>
+        <EmptyState title={t.study.noDecks} description={t.practice.noDecksText} action={backButton} />
+      </FullPage>
     )
   }
 
   if (error) {
     return (
-      <div className={cn(fullScreen, 'text-center')}>
-        <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-lg border border-destructive/30 bg-destructive/10">
-          <CloudOff className="h-5 w-5 text-destructive" />
-        </div>
-        <h2 className="text-xl font-semibold tracking-tight">Could not load the cards</h2>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          {error instanceof Error ? error.message : 'Practice needs a connection to Scio.'}
-        </p>
-        <div className="mt-6 flex gap-2">
-          {backButton}
-          <Button onClick={() => refetch()}>Try again</Button>
-        </div>
-      </div>
+      <FullPage>
+        <EmptyState
+          icon={CloudOff}
+          title={t.practice.loadFailed}
+          description={error instanceof ApiError ? error.message : t.practice.needsConnection}
+          action={
+            <>
+              <Button onClick={() => refetch()}>{t.tryAgain}</Button>
+              <button type="button" className={textButtonClass} onClick={() => navigate(backPath)}>
+                {backLabel}
+              </button>
+            </>
+          }
+        />
+      </FullPage>
     )
   }
 
   if (isLoading || !practice || !data) {
     return (
-      <div className={fullScreen}>
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
+      <FullPage>
+        <Loader2 className="mx-auto h-6 w-6 animate-spin text-muted-foreground" aria-label={t.page.loading} />
+      </FullPage>
     )
   }
 
-  const filterLabel = PRACTICE_FILTER_LABELS[target.filter]
-  const roundTitle = singleDeckId ? deck?.title ?? 'Practice' : `${target.deckIds.length} decks`
+  const filterLabel = practiceFilterLabel(target.filter)
+  const roundTitle = singleDeckId
+    ? (deck?.title ?? t.practice.title)
+    : t.count.decks(target.deckIds.length)
 
   if (practice.cardCount === 0) {
     return (
-      <div className={fullScreen}>
+      <FullPage>
         <EmptyState
-          icon={SearchX}
-          title="Nothing to practice"
-          description={`No cards match “${filterLabel}” right now.`}
-          className="border-0"
+          title={t.practice.nothing}
+          description={t.practice.nothingText(filterLabel)}
           action={backButton}
         />
-      </div>
+      </FullPage>
     )
   }
 
@@ -190,116 +180,62 @@ export default function PracticeSession() {
       .filter((c): c is FlashcardStudyType => c !== undefined)
       .map(withEdits)
     const rightFirstTime = practice.cardCount - missedCards.length
-    const ratingTotal = practice.reviewsDone
 
     return (
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-background">
-        <div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center px-4 py-10">
-          <div className="text-center">
-            <div className="mx-auto mb-4 flex h-10 w-10 items-center justify-center rounded-lg border bg-card">
-              <CheckCircle2 className="h-5 w-5 text-success" />
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight">Practice complete</h1>
-            <p className="mt-1 truncate text-sm text-muted-foreground">
-              {roundTitle} · {filterLabel}
-            </p>
-          </div>
+      <FullPage>
+        <h1 className="text-[1.75rem] font-semibold">{t.practice.complete}</h1>
+        <p className="mt-2 text-muted-foreground">
+          {roundTitle}, {filterLabel}
+        </p>
+        <p className="mt-9 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <span className="text-[5rem] font-semibold leading-[0.9] tracking-[-0.07em] text-brand">
+            {rightFirstTime}
+          </span>
+          <span className="text-lg text-muted-foreground">{t.practice.rightFirst(practice.cardCount)}</span>
+        </p>
+        <RatingBreakdown stats={practice.stats} className="mt-8 w-full" />
 
-          <div className="mt-6 rounded-xl border bg-card p-5 sm:p-6">
-            <div className="flex items-baseline gap-2">
-              <span className="text-5xl font-semibold tabular-nums tracking-tight">{rightFirstTime}</span>
-              <span className="text-sm text-muted-foreground">
-                of {practice.cardCount} card{practice.cardCount !== 1 ? 's' : ''} right the first time
-              </span>
-            </div>
-            <div
-              className="mt-5 flex h-1.5 overflow-hidden rounded-full bg-secondary"
-              role="img"
-              aria-label={ratingStyles.map((s) => `${s.label} ${practice.stats[s.key]}`).join(', ')}
-            >
-              {ratingTotal > 0 &&
-                ratingStyles.map((style) => (
-                  <div
-                    key={style.key}
-                    className={style.fill}
-                    style={{ width: `${(practice.stats[style.key] / ratingTotal) * 100}%` }}
-                  />
-                ))}
-            </div>
-            <dl className="mt-4 grid grid-cols-4 gap-2">
-              {ratingStyles.map((style) => (
-                <div key={style.key}>
-                  <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <span className={cn('h-1.5 w-1.5 rounded-full', style.fill)} aria-hidden />
-                    {style.label}
-                  </dt>
-                  <dd
-                    className={cn(
-                      'mt-0.5 text-lg font-semibold tabular-nums',
-                      practice.stats[style.key] > 0 ? style.text : 'text-muted-foreground',
-                    )}
+        {missedCards.length > 0 && (
+          <section className="mt-9 w-full">
+            <h2 className="text-lg font-semibold">{t.practice.repeated}</h2>
+            <ul className="mt-2">
+              {missedCards.map((card) => (
+                <li key={card.id} className="flex items-center gap-4">
+                  <p className="min-w-0 flex-1 truncate">{card.front}</p>
+                  <button
+                    type="button"
+                    className={textButtonClass}
+                    aria-label={`${t.edit}: ${card.front}`}
+                    onClick={() => setEditingCard(card)}
+                    disabled={!online}
                   >
-                    {practice.stats[style.key]}
-                  </dd>
-                </div>
+                    {t.edit}
+                  </button>
+                </li>
               ))}
-            </dl>
-          </div>
+            </ul>
+          </section>
+        )}
 
-          {missedCards.length > 0 && (
-            <section className="mt-6 space-y-2">
-              <h2 className="text-sm font-semibold">
-                Needed a repeat <span className="font-normal text-muted-foreground">{missedCards.length}</span>
-              </h2>
-              <div className="[&>*+*]:border-t overflow-hidden rounded-xl border bg-card">
-                {missedCards.map((card) => (
-                  <div key={card.id} className="flex items-center gap-3 px-4 py-2.5">
-                    <p className="min-w-0 flex-1 truncate text-sm">{card.front}</p>
-                    {card.needs_attention && <NeedsAttentionBadge lapses={card.lapses ?? 0} />}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 shrink-0 text-brand hover:text-brand"
-                      onClick={() => setEditingCard(card)}
-                      disabled={!online}
-                    >
-                      <Pencil className="h-3.5 w-3.5 mr-1.5" />
-                      Edit
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row">
-            <Button variant="outline" className="flex-1" onClick={() => navigate(backPath)}>
-              {backLabel}
-            </Button>
-            <Button
-              className="flex-1"
-              onClick={() =>
-                setPractice(startPractice(missedCards.length > 0 ? missedCards : data.cards.map(withEdits)))
-              }
-            >
-              <RotateCcw className="h-4 w-4 mr-2" />
-              {missedCards.length > 0
-                ? `Practice ${missedCards.length === 1 ? 'this card' : `these ${missedCards.length}`} again`
-                : 'Practice again'}
-            </Button>
-          </div>
-          <p className="mt-3 text-center text-xs text-muted-foreground">
-            Your schedule is unchanged. Due cards still show up in Study as usual.
-          </p>
+        <div className="mt-9 flex flex-wrap items-center gap-x-5 gap-y-2">
+          <Button
+            onClick={() =>
+              setPractice(startPractice(missedCards.length > 0 ? missedCards : data.cards.map(withEdits)))
+            }
+          >
+            {t.practice.again(missedCards.length)}
+          </Button>
+          <button type="button" className={textButtonClass} onClick={() => navigate(backPath)}>
+            {backLabel}
+          </button>
         </div>
         {editDialog}
-      </div>
+      </FullPage>
     )
   }
 
   // ---------- Round in progress ----------
   const remaining = practiceRemaining(practice)
-  const progress = (practice.reviewsDone / (practice.reviewsDone + remaining)) * 100
   const panelVisible = panelOpen && panelCardId === current.id
   const toggleExplanation = () => {
     if (panelVisible) {
@@ -311,65 +247,33 @@ export default function PracticeSession() {
   }
 
   return (
-    <div className="fixed inset-0 bg-background z-50 flex flex-col">
-      <header className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-2 py-2 sm:px-4 border-b">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate(backPath)}
-          className="justify-self-start text-muted-foreground hover:text-foreground"
-          aria-label="Exit practice"
-        >
-          <ArrowLeft className="h-4 w-4 sm:mr-2" />
-          <span className="hidden sm:inline">Exit</span>
-          <kbd className="ml-2 hidden rounded border bg-muted px-1 font-mono text-[11px] font-normal sm:inline">Esc</kbd>
-        </Button>
-        <h1 className="flex min-w-0 items-center gap-2 text-sm font-medium">
-          <span className="max-w-[30vw] truncate sm:max-w-xs">{roundTitle}</span>
-          <span className="shrink-0 rounded-full border border-brand/35 bg-brand/5 px-2 py-px text-[11px] font-medium text-brand">
-            Practice
-          </span>
-        </h1>
-        <div className="justify-self-end pr-2 text-sm text-muted-foreground tabular-nums">
-          <span className="hidden sm:inline">{practice.reviewsDone} done · </span>
-          <span className="font-medium text-foreground">{remaining}</span> left
-        </div>
-      </header>
-
-      <Progress value={progress} className="h-1 rounded-none" />
+    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+      <StudyHeader
+        title={roundTitle}
+        done={practice.reviewsDone}
+        remaining={remaining}
+        exitLabel={t.practice.exit}
+        onExit={() => navigate(backPath)}
+      />
       <SignedOutBar />
-      <p className="flex items-center justify-center gap-1.5 border-b bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">
-        <Info className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden />
-        Practice mode: does not affect your schedule
-      </p>
+      <p className="px-5 pt-2 text-center text-[13px] text-muted-foreground">{t.practice.mode}</p>
 
-      <div className="flex flex-1 min-h-0">
-        <div
-          ref={cardAreaRef}
-          className="flex-1 min-w-0 min-h-0 flex flex-col items-center p-4 sm:p-8 overflow-x-hidden overflow-y-auto"
+      <div className="flex min-h-0 flex-1">
+        <FlashcardStudy
+          key={currentKey}
+          card={current}
+          onRate={handleRate}
+          onExplain={toggleExplanation}
+          onEdit={() => setEditingCard(current)}
+          explainOpen={panelVisible}
+          toolsDisabled={!online}
+          ratingHint={practiceRatingHint}
         >
-          <div className="my-auto flex w-full flex-col items-center">
-            <div className="w-full">
-              {current.needs_attention && <NeedsAttentionHint lapses={current.lapses ?? 0} />}
-              {current.deck_title && (
-                <p className="mx-auto mb-3 flex w-fit max-w-full items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs text-muted-foreground">
-                  <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span className="truncate">{current.deck_title}</span>
-                </p>
-              )}
-              <FlashcardStudy
-                key={currentKey}
-                card={current}
-                onRate={handleRate}
-                onExplain={toggleExplanation}
-                onEdit={() => setEditingCard(current)}
-                explainOpen={panelVisible}
-                toolsDisabled={!online}
-                ratingHints={PRACTICE_RATING_HINTS}
-              />
-            </div>
-          </div>
-        </div>
+          <CardNotes
+            deck={current.deck_title}
+            lapses={current.needs_attention ? (current.lapses ?? 0) : null}
+          />
+        </FlashcardStudy>
 
         {panelCardId === current.id && (
           <ExplanationPanel
@@ -381,28 +285,7 @@ export default function PracticeSession() {
           />
         )}
       </div>
-
       {editDialog}
-
-      <div className="flex justify-center gap-5 sm:gap-6 py-3 border-t text-xs text-muted-foreground">
-        {ratingStyles.map((style) => (
-          <span key={style.key} className="flex items-center gap-1.5">
-            <span
-              className={cn('h-1.5 w-1.5 rounded-full', practice.stats[style.key] > 0 ? style.fill : 'bg-border')}
-              aria-hidden
-            />
-            {style.label}
-            <span
-              className={cn(
-                'tabular-nums font-medium',
-                practice.stats[style.key] > 0 ? 'text-foreground' : 'text-muted-foreground',
-              )}
-            >
-              {practice.stats[style.key]}
-            </span>
-          </span>
-        ))}
-      </div>
     </div>
   )
 }

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
+from app.errors import ApiError, api_error
 from app.models import AIModel, FlashcardDeck, Lecture, Subject, TestConfig, utc_now
 from app.schemas.lecture import (
     LectureCreate,
@@ -66,7 +67,7 @@ def remove_lecture_images(lecture_id: int) -> None:
 async def _get_lecture(db: AsyncSession, lecture_id: int) -> Lecture:
     lecture = await db.get(Lecture, lecture_id)
     if lecture is None:
-        raise HTTPException(status_code=404, detail="Lecture not found")
+        raise ApiError(404, "lecture_not_found", "Lecture not found")
     return lecture
 
 
@@ -136,30 +137,31 @@ async def format_lecture_notes(
     source = lecture.content
     source_updated_at = lecture.updated_at
     if not source.strip():
-        raise HTTPException(status_code=400, detail="Write some notes before formatting them.")
+        raise ApiError(400, "notes_empty", "Write some notes before formatting them.")
 
     subject_model_id = (
         await db.execute(select(Subject.ai_model_id).where(Subject.id == lecture.subject_id))
     ).scalar_one_or_none()
     ai_model_id = await resolve_ai_model_id(db, request.ai_model_id, subject_model_id)
     if ai_model_id is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Choose an AI model to format the notes, or set a default model in Settings.",
+        raise ApiError(
+            400,
+            "model_missing",
+            "Choose an AI model to format the notes, or set a default model in Settings.",
         )
     ai_model = await db.get(AIModel, ai_model_id)
     if ai_model is None or not ai_model.is_enabled:
-        raise HTTPException(status_code=400, detail="AI model not available")
+        raise ApiError(400, "model_unavailable", "AI model not available")
 
     try:
         formatted = await format_lecture(source, ai_model.openrouter_id)
     except ValueError as e:
         logger.error("Failed to format lecture %s: %s", lecture_id, e)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise api_error(500, e, "format_failed")
     except Exception as e:
         logger.error("Failed to format lecture %s: %s", lecture_id, e, exc_info=True)
-        raise HTTPException(
-            status_code=500, detail="Formatting failed. Your notes are unchanged. Please try again."
+        raise ApiError(
+            500, "format_failed", "Formatting failed. Your notes are unchanged. Please try again."
         )
 
     result = await db.execute(
@@ -174,9 +176,10 @@ async def format_lecture_notes(
     )
     if result.rowcount != 1:
         await db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Your notes changed during formatting. The newer notes were kept; formatting was not applied.",
+        raise ApiError(
+            409,
+            "notes_changed",
+            "Your notes changed during formatting. The newer notes were kept; formatting was not applied.",
         )
     await db.commit()
     await db.refresh(lecture)
@@ -213,14 +216,14 @@ async def upload_lecture_image(
     await _get_lecture(db, lecture_id)
     ext = IMAGE_TYPES.get(file.content_type or "")
     if ext is None:
-        raise HTTPException(
-            status_code=400, detail="Unsupported image type. Use PNG, JPEG, GIF or WebP."
-        )
+        raise ApiError(400, "image_type", "Unsupported image type. Use PNG, JPEG, GIF or WebP.")
     content = await file.read()
     if len(content) > MAX_IMAGE_SIZE:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Image too large. Maximum size is {MAX_IMAGE_SIZE // (1024 * 1024)} MB",
+        raise ApiError(
+            413,
+            "file_too_large",
+            f"Image too large. Maximum size is {MAX_IMAGE_SIZE // (1024 * 1024)} MB",
+            max_mb=MAX_IMAGE_SIZE // (1024 * 1024),
         )
 
     directory = lecture_images_dir(lecture_id)
@@ -235,9 +238,9 @@ async def upload_lecture_image(
 async def get_lecture_image(lecture_id: int, name: str):
     # Strict name pattern: no path traversal, only files this API wrote
     if not _IMAGE_NAME_RE.fullmatch(name):
-        raise HTTPException(status_code=404, detail="Image not found")
+        raise ApiError(404, "image_not_found", "Image not found")
     path = _inside(lecture_images_dir(lecture_id), name)
     if not os.path.isfile(path):
-        raise HTTPException(status_code=404, detail="Image not found")
+        raise ApiError(404, "image_not_found", "Image not found")
     # File names are random and never reused, so the content never changes
     return FileResponse(path, headers={"Cache-Control": "private, max-age=31536000, immutable"})
