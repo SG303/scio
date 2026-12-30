@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.23.1] - 2026-12-30
+
 ### Fixed
 
 - Long names without spaces, for example of files, no longer make a page or a dialog
