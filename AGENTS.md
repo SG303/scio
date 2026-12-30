@@ -164,10 +164,11 @@ Never break these; the reasons are in
 - **Chapter splitting:** the AI never sees the whole book, and nothing is
   saved before the owner confirms the preview.
 - **Signing in:** never set `SIGN_IN_REQUIRED` without the owner's explicit
-  OK. New API routes are closed by themselves; only `OPEN_ROUTES` in
-  `auth_middleware.py` are not. All requests of the frontend go through
+  OK. New API routes are closed by themselves; only `OPEN_ROUTES` and, for API
+  keys, `KEY_ROUTES` in `auth_middleware.py` are not. life-hub and the Obsidian
+  plugin rely on the answers of `KEY_ROUTES`: only add fields. All requests of the frontend go through
   `request()` in `services/api.ts`, and nothing in the background opens the
-  sign-in sheet. Never log the setup code, a password or a token.
+  sign-in sheet. Never log the setup code, a password, a token or a key.
 - **Cross-origin writes:** keep the Origin check on API mutations; `*` in
   `ALLOWED_ORIGINS` only enables CORS reads.
 - The service worker never caches `/api/**`.
@@ -210,7 +211,13 @@ approved on 2026-12-29.
 - app-standard, foreign keys *(fixed)*: `foreign_keys` stays off, because
   existing data may contain dangling references; deletes check them in code.
 - app-standard, login *(fixed)*: the setup code is next to the database
-  (`DATABASE_PATH`) instead of in `DATA_DIR`.
+  (`DATABASE_PATH`) instead of in `DATA_DIR`. API keys have no level to choose,
+  because no route for keys writes.
+- app-standard, security headers *(fixed)*: inline styles stay allowed in the
+  Content Security Policy, because the note editor and the charts set them.
+  Scripts stay strict.
+- app-standard, API: `/api/` without `v1`, because life-hub and the Obsidian
+  plugin use these addresses.
 - app-standard, configuration and data: `DATABASE_PATH`, `UPLOADS_PATH` and
   three folders next to the Compose file instead of `DATA_DIR` and one volume,
   so existing installations keep working.

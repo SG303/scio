@@ -3,8 +3,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth_middleware import browser_is_secure, session_cookie
 from app.database import get_db
-from app.schemas.auth import ChangePasswordRequest, SessionInfo, SetupRequest, SignInRequest
-from app.services import auth
+from app.schemas.auth import (
+    ApiKeyCreate,
+    ApiKeyCreated,
+    ApiKeyInfo,
+    ChangePasswordRequest,
+    SessionInfo,
+    SetupRequest,
+    SignInRequest,
+)
+from app.services import api_keys, auth
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -91,3 +99,32 @@ async def sign_out_others(
 ):
     await auth.end_other_sessions(db, signed_in)
     return SessionInfo(**await auth.describe(db, signed_in))
+
+
+@router.get("/keys", response_model=list[ApiKeyInfo])
+async def list_keys(
+    signed_in: auth.SignedIn = Depends(current_session), db: AsyncSession = Depends(get_db)
+):
+    return await api_keys.list_keys(db)
+
+
+@router.post("/keys", response_model=ApiKeyCreated, status_code=201)
+async def create_key(
+    data: ApiKeyCreate,
+    response: Response,
+    signed_in: auth.SignedIn = Depends(current_session),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create a key for another program. The answer is the only place that shows it."""
+    row, key = await api_keys.create_key(db, signed_in, data.name)
+    response.headers["Cache-Control"] = "no-store"
+    return ApiKeyCreated(**ApiKeyInfo.model_validate(row).model_dump(), key=key)
+
+
+@router.delete("/keys/{key_id}", status_code=204)
+async def revoke_key(
+    key_id: int,
+    signed_in: auth.SignedIn = Depends(current_session),
+    db: AsyncSession = Depends(get_db),
+):
+    await api_keys.revoke_key(db, key_id)

@@ -10,6 +10,7 @@ import { toast } from '@/components/Toaster'
 import { isSignedOut, lecturesApi, modelsApi, settingsApi, subjectsApi } from '@/services/api'
 import { SignedOutBar } from '@/components/auth/SignedOutBar'
 import { queryKeys } from '@/lib/constants'
+import { foreignImages } from '@/lib/foreignImages'
 import { gate, useGate } from '@/lib/session'
 import type { Lecture } from '@/types'
 import {
@@ -97,6 +98,9 @@ function EditorSession({
   const [editorContent, setEditorContent] = useState(start.draft.content)
   const [editorKey, setEditorKey] = useState(0)
   const [original, setOriginal] = useState(server.original_content)
+  // One string: typing changes nothing here most of the time
+  const [foreignText, setForeignText] = useState(() => foreignImages(start.draft.content, location.origin).join('\n'))
+  const foreign = foreignText ? foreignText.split('\n') : []
 
   const { data: subject } = useQuery({
     queryKey: queryKeys.subject(lecture.subjectId),
@@ -186,6 +190,7 @@ function EditorSession({
 
   const update = (changes: Partial<LectureDraft>) => {
     latest.current = { ...latest.current, ...changes }
+    if (changes.content !== undefined) setForeignText(foreignImages(changes.content, location.origin).join('\n'))
     writeDraft(lecture.id, latest.current)
     setStatus('unsaved')
     schedule(AUTOSAVE_DELAY_MS)
@@ -412,6 +417,7 @@ function EditorSession({
             </div>
           ) : (
             <div className="mx-auto max-w-3xl">
+              {foreign.length > 0 && <ForeignImages addresses={foreign} />}
               <Suspense fallback={<QueryState loading />}>
                 <MarkdownEditor
                   key={editorKey}
@@ -470,6 +476,25 @@ function EditorSession({
         </div>
       )}
     </>
+  )
+}
+
+function ForeignImages({ addresses }: { addresses: string[] }) {
+  return (
+    <div className="mx-4 mt-4 rounded-lg border px-4 py-3 text-sm sm:mx-12">
+      <p className="text-muted-foreground">
+        Pictures on other websites are not loaded. Copy them into the note to see them here:
+      </p>
+      <ul className="mt-1">
+        {addresses.map((address) => (
+          <li key={address} className="truncate">
+            <a href={address} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-4">
+              {address}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

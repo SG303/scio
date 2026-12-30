@@ -6,6 +6,23 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.22.0] - 2026-12-30
+
+### Added
+
+- API keys for other programs under Settings → Account, for example for life-hub
+  and the Obsidian plugin. A key reads subjects, decks, the study status and
+  lecture notes, and changes nothing. You see when each was last used and can
+  revoke it at any time.
+
+### Changed
+
+- The browser only loads what comes from Scio itself. Pictures in lecture notes
+  that lie on other websites appear as links; uploaded pictures are not affected.
+- A program that sends a wrong or revoked key is refused (`401`), also while Scio
+  opens without signing in. The interactive API page at `/docs` is gone;
+  `/openapi.json` still describes the API.
+
 ## [v0.21.0] - 2026-12-29
 
 ### Added

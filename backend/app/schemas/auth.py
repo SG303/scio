@@ -1,6 +1,9 @@
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, field_serializer
+
+from app.services.study_day import as_utc
 
 
 class SessionInfo(BaseModel):
@@ -29,3 +32,28 @@ class SignInRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current: str = Field(max_length=1000)
     password: str = Field(max_length=1000)
+
+
+class ApiKeyInfo(BaseModel):
+    """What the settings show about a key; the key itself is never read again."""
+
+    id: int
+    name: str
+    created_at: datetime
+    last_used_at: datetime | None
+
+    @field_serializer("created_at", "last_used_at")
+    def in_utc(self, value: datetime | None) -> str | None:
+        return value and as_utc(value).isoformat()
+
+    class Config:
+        from_attributes = True
+
+
+class ApiKeyCreate(BaseModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+
+
+class ApiKeyCreated(ApiKeyInfo):
+    # Shown once, right after creating it
+    key: str

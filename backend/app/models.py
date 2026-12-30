@@ -351,3 +351,15 @@ class AuthSession(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
     created_at = Column(DateTime, default=utc_now, nullable=False)
     expires_at = Column(DateTime, nullable=False)
+
+
+class ApiKey(Base):
+    """A key with which another program reads from Scio. Only its hash is stored."""
+
+    __tablename__ = "api_keys"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(60), nullable=False)
+    key_hash = Column(String(64), nullable=False, unique=True)
+    created_at = Column(DateTime, default=utc_now, nullable=False)
+    last_used_at = Column(DateTime, nullable=True)

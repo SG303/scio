@@ -570,3 +570,11 @@ export interface SessionInfo {
   username: string | null
   other_sessions: number
 }
+
+/** A key with which another program reads from Scio. */
+export interface ApiKey {
+  id: number
+  name: string
+  created_at: string
+  last_used_at: string | null
+}

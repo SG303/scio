@@ -383,6 +383,13 @@ AGENTS.md.
     because FastAPI reads the whole upload before it asks its dependencies.
     Every `/api/` route is closed unless it is in `OPEN_ROUTES`; a test walks
     through all of them.
+  - *API keys (`services/api_keys.py`):* one kind, read-only, because no
+    program writes. `KEY_ROUTES` lists what they reach; everything else answers
+    403. When a key comes along, only the key counts and not the cookie, and a
+    wrong one is refused even while signing in is optional: otherwise a program
+    would seem to work until signing in is required. life-hub and the Obsidian
+    plugin rely on these answers, so the addresses stay without `v1`, fields are
+    only added, and a test holds on to what both read.
   - *Races:* a session is only issued, and a password only changed, while the
     password hash that was checked is still the stored one, in one transaction.
     The fixed ID of the user lets one of two setups win.
@@ -403,3 +410,10 @@ AGENTS.md.
     survive.
   - *No connection* is not an expired sign-in: nothing asks, nothing is
     signed out.
+- **Content Security Policy (`main.py`):** pages load nothing from other hosts.
+  Scripts are strict, so the theme before the first paint is a file
+  (`public/theme.js`) and fonts are never embedded as data URLs
+  (`vite.config.ts`). Styles may be inline, because the note editor and the
+  charts set them. Pictures of other websites in lecture notes are listed as
+  links above the text (`lib/foreignImages.ts`). `/docs` is off, because it
+  loads scripts from another host; `DEBUG=true` brings it back for development.

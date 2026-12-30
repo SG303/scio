@@ -8,20 +8,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Your AI Learning Hub - Generate practice tests, create flashcards, and organize your learning journey" />
     <meta name="theme-color" content="#f0f0ed" />
-    <!-- Apply the theme before first paint (no flash of the wrong theme).
-         Keep in sync with src/lib/theme.tsx (storage key + colors). -->
-    <script>
-      (function () {
-        var stored = null;
-        try {
-          stored = localStorage.getItem('scio-theme');
-        } catch (e) {}
-        var pinned = stored === 'light' || stored === 'dark';
-        if (pinned) document.documentElement.setAttribute('data-theme', stored);
-        var dark = pinned ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
-        document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#191a18' : '#f0f0ed');
-      })();
-    </script>
+    <!-- Before the first paint; see public/theme.js -->
+    <script src="/theme.js"></script>
     <title>Scio - AI Learning Hub</title>
   </head>
   <body>

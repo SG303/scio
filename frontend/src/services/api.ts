@@ -1,5 +1,6 @@
 import type {
   AIModel,
+  ApiKey,
   CardExplanation,
   CardFollowUp,
   ChatMessage,
@@ -178,6 +179,16 @@ export const authApi = {
     authRequest('/password', 'POST', data),
 
   signOutOthers: () => authRequest('/sessions/others', 'DELETE'),
+}
+
+/** Keys of other programs. The key itself is only in the answer to `create`. */
+export const apiKeysApi = {
+  list: () => fetchApi<ApiKey[]>('/auth/keys'),
+
+  create: (name: string) =>
+    fetchApi<ApiKey & { key: string }>('/auth/keys', { method: 'POST', body: JSON.stringify({ name }) }),
+
+  revoke: (id: number) => request(`/auth/keys/${id}`, { method: 'DELETE' }),
 }
 
 // P6.2: generation progress tracking

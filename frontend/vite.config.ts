@@ -7,6 +7,10 @@ import pkg from './package.json' with { type: 'json' }
 
 export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  build: {
+    // Vite embeds small files as data: URLs, which the Content Security Policy refuses for fonts
+    assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
+  },
   plugins: [
     react(),
     tailwindcss(),

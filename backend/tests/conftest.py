@@ -17,6 +17,8 @@ sys.path.insert(0, str(BACKEND_ROOT))
 _directory = tempfile.TemporaryDirectory(prefix="scio-tests-")
 os.environ["DATABASE_PATH"] = f"{_directory.name}/scio.db"
 
+from auth_helpers import required, scio  # noqa: E402, F401 (fixtures)
+
 from app.services import study_day  # noqa: E402
 
 

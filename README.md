@@ -14,6 +14,7 @@
 - [Quick Start](#quick-start)
 - [Usage](#usage)
 - [Account](#account)
+- [API keys for other programs](#api-keys-for-other-programs)
 - [Configuration](#configuration)
 - [Releases and updates](#releases-and-updates)
 - [Development](#development)
@@ -163,6 +164,36 @@ If the sign-in expires while a page is open, Scio asks for it over that page. Fl
 ratings and lecture notes wait on the device meanwhile. Restoring an old backup of the
 database also restores the password and the sign-ins of that time. Signing in does not
 make Scio fit for the open internet: keep it in your private network.
+
+## API keys for other programs
+
+Other programs never get your password, but a key each. Create it under **Settings →
+Account → API keys** and copy it right away: it is shown only once, and Scio stores
+only its hash. You see when each key was last used and can revoke it with immediate effect.
+
+A key can only read, and only this:
+
+| Address | What | Used by |
+|---------|------|---------|
+| `GET /api/flashcards/streak` | Due cards, daily goal and streak | life-hub |
+| `GET /api/flashcards/decks` | Decks with their numbers | life-hub |
+| `GET /api/subjects` | Subjects | life-hub, Obsidian plugin |
+| `GET /api/subjects/{id}/lectures`, `GET /api/lectures/{id}` | Lecture notes | Obsidian plugin |
+| `GET /api/lectures/{id}/images/{name}` | Pictures in lecture notes | Obsidian plugin |
+| `GET /openapi.json` | Description of the API | |
+
+The program sends it as `Authorization: Bearer scio_…`, best over HTTPS or Tailscale,
+because it can be read on the way otherwise. A key counts instead of the sign-in of a
+browser, never in addition to it.
+
+| Answer | Meaning |
+|--------|---------|
+| `401` `invalid_key` | The key is wrong, empty or revoked |
+| `401` `not_signed_in` | No key was sent (only once signing in is required) |
+| `403` `session_required` | A key cannot be used here |
+
+Keys stay valid when you change the password. Restoring an old backup also brings back
+keys that were revoked since.
 
 ## Configuration
 
@@ -315,6 +346,7 @@ scio/
 | `/api/auth/setup`, `/api/auth/login`, `/api/auth/logout` | POST | Create the account / sign in / sign out |
 | `/api/auth/password` | POST | Change the password |
 | `/api/auth/sessions/others` | DELETE | Sign out all other devices |
+| `/api/auth/keys`, `/api/auth/keys/{id}` | GET, POST, DELETE | List, create and revoke API keys |
 | `/api/health` | GET | Health check: status and version, `503` if the database does not respond |
 | `/api/documents` | GET, POST | List / create documents |
 | `/api/documents/{id}` | GET, PUT, DELETE | Get / update / delete a document |
