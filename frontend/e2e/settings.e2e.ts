@@ -63,7 +63,7 @@ test('language: chosen per device, German from the server for an older installat
 
   // Errors of the server too
   const session = await (await page.request.get('/api/auth/session')).json()
-  await page.request.post('/api/auth/login', { data: { username: 'x', password: 'y' } })
+  await page.request.post('/api/auth/login', { data: { username: 'x', password: 'y' }, headers: { origin: new URL(page.url()).origin } })
   await page.goto('/flashcards/999')
   await expect(page.getByRole('heading', { name: 'Stapel nicht gefunden' })).toBeVisible()
 

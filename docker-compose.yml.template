@@ -22,8 +22,8 @@ services:
       # time (due cards, daily new-card limit, streak). Without it: UTC.
       # - TZ=Europe/Berlin
       # - BACKUP_DIR=/backups
-    # Runs without root and special rights and only writes to the three folders
-    # above, which must belong to this user (see README.md, "Running without root").
+    # Runs without special rights and only writes to the three folders above,
+    # which must belong to this user (see README.md, "Running without root").
     user: "1000:1000"
     read_only: true
     tmpfs:

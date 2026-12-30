@@ -29,11 +29,6 @@ from app.services.study_day import as_utc
 
 logger = logging.getLogger(__name__)
 
-# Until the owner says otherwise, Scio can be used without signing in (see
-# "Adding login and keys to an existing app" in the app standard). Not a
-# setting: once it is True, nobody can switch it off by accident.
-SIGN_IN_REQUIRED = False
-
 # A session ends after this long without use
 SESSION_DAYS = 90
 
@@ -117,7 +112,7 @@ async def prepare_setup(db: AsyncSession, database_path: str) -> None:
 async def describe(db: AsyncSession, signed_in: SignedIn | None) -> dict:
     """What the UI needs to know, see schemas.auth.SessionInfo."""
     language = await db.scalar(select(Setting.value).where(Setting.key == LANGUAGE_KEY))
-    info = {"required": SIGN_IN_REQUIRED, "default_language": language or None}
+    info = {"default_language": language or None}
     if signed_in is None:
         return {**info, "state": "signed_out" if await _user(db) else "setup"}
     others = await db.scalar(

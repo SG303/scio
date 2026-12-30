@@ -220,11 +220,10 @@ AGENTS.md.
     changes data without changing the structure must tell `_schema_changes`.
   - The health check answers 503 without a working database. Its start period
     (120 s) leaves time for the copy; until it is done the app does not answer.
-- **Container user:** the image has the user `scio` (1000) but still starts as
-  root, because the folders of existing installations belong to root and
-  updates may arrive without anyone changing them. The Compose template selects
-  the user and drops all rights. `USER` in the Dockerfile follows once the
-  owner's installation has switched.
+- **Container user:** the image runs as `scio` (1000) since 0.24.0. An
+  installation whose folders still belong to root does not start then, and its
+  log names the command (see "Folders" above). Nothing changes the owner by
+  itself: that would need root again.
 - **Look and navigation:** `src/tokens.css` is a copy of the tokens all SG303
   apps share; do not change values there, override them in `src/index.css`. It is
   imported into the base layer, otherwise its element rules would win over every
@@ -395,25 +394,27 @@ AGENTS.md.
   host is compared: a proxy that ends HTTPS passes it on, while the scheme is
   lost. So nothing relies on `X-Forwarded-*` (the image trusted it from any
   peer before 0.21.0, which would let everyone choose the address that failed
-  sign-ins are counted for). Requests without Origin remain available to CLI
-  clients unless `Sec-Fetch-Site` is `cross-site`. The Vite development proxy
-  preserves Host too.
+  sign-ins are counted for). Browsers send Origin with every write, so one
+  without it is refused unless it has an API key, which no other site can make
+  a browser send. The Vite development proxy preserves Host too.
 - **Signing in (`services/auth.py`, `auth_middleware.py`):** one account, the
   pattern of life-hub and batzen, with the same password format.
-  - *In steps:* until the owner says otherwise, `SIGN_IN_REQUIRED` is `False`:
-    account and sessions exist, everything stays open. It is a constant and not
-    a setting, so nobody can switch the sign-in off later. Tests set it.
+  - *Required since 0.24.0*, without a switch, so nobody can turn it off by
+    accident. `required` in the answer of `/api/auth/session` is always true:
+    pages from 0.21.0 to 0.23.1 can still be open or in the cache of the service
+    worker and show the sign-in only when it is set.
   - *Before the body:* an ASGI middleware decides, not a FastAPI dependency,
     because FastAPI reads the whole upload before it asks its dependencies.
     Every `/api/` route is closed unless it is in `OPEN_ROUTES`; a test walks
     through all of them.
   - *API keys (`services/api_keys.py`):* one kind, read-only, because no
     program writes. `KEY_ROUTES` lists what they reach; everything else answers
-    403. When a key comes along, only the key counts and not the cookie, and a
-    wrong one is refused even while signing in is optional: otherwise a program
-    would seem to work until signing in is required. life-hub and the Obsidian
-    plugin rely on these answers, so the addresses stay without `v1`, fields are
-    only added, and a test holds on to what both read.
+    403. When a key comes along, only the key counts and not the cookie. life-hub
+    and the Obsidian plugin rely on these answers, so the addresses stay without
+    `v1`, fields are only added, and a test holds on to what they read. The
+    cards of a deck are readable for assistants that ask questions from them;
+    rating, editing and explaining stay closed, so an assistant cannot change
+    the schedule or cost money.
   - *Races:* a session is only issued, and a password only changed, while the
     password hash that was checked is still the stored one, in one transaction.
     The fixed ID of the user lets one of two setups win.
@@ -425,7 +426,9 @@ AGENTS.md.
     nothing with a refused request, so what the user did waits for the sign-in
     and is sent again. "Later" ends the waiting, the page keeps what was typed.
     What refreshes in the background never opens the sheet and keeps the page
-    as it is; a bar says that the sign-in expired.
+    as it is; a bar says that the sign-in expired. A page opened without a
+    connection counts as open too: studying may have begun before the server
+    can say that nobody is signed in.
   - *Ratings and notes* are safe on the device and never wait for the sign-in:
     a 401 stops the rating log like a lost connection and counts no attempt.
     Up to 0.20.0 a 401 deleted a rating for good, and the service worker can

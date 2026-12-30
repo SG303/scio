@@ -2,13 +2,14 @@
 
 import httpx
 import pytest
+from auth_helpers import set_up
 
 from app.errors import UserError, api_error
 from app.services import openrouter_client
 
 
 def test_an_answer_carries_code_message_and_values(scio):
-    browser = scio()
+    browser = set_up(scio)
     subject = browser.post("/api/subjects", json={"title": "Astronomy"}).json()
     browser.post(f"/api/subjects/{subject['id']}/lectures", json={"title": "The moon"})
 

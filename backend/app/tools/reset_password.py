@@ -18,7 +18,7 @@ async def main() -> None:
     async with async_session() as db:
         username = await auth.account_name(db)
         if username is None:
-            sys.exit("There is no account yet. Create it in Scio under Settings, Account.")
+            sys.exit("There is no account yet. Open Scio to create it.")
         password = getpass(f"New password for {username}: ")
         if getpass("Repeat it: ") != password:
             sys.exit("The two passwords are not the same. Nothing was changed.")

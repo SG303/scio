@@ -235,14 +235,9 @@ export const en: Texts = {
   },
   account: {
     title: 'Account',
-    notSetUp: 'not set up',
     notSignedIn: 'not signed in',
-    openSignedIn: 'Scio still opens without signing in, too. That ends with a later version, once all your devices are signed in.',
-    openForAll: 'Scio is open to every device that can reach it. An account ends that with a later version; until then, everything also works without signing in.',
     create: 'Create your account',
     createButton: 'Create account',
-    createNote: 'Your decks, tests and notes stay as they are.',
-    signInNote: 'Do this once on every device on which you use Scio.',
     signedInAs: (name) => `Signed in as ${name}`,
     staysSignedIn: 'You stay signed in as long as you open Scio at least every 90 days.',
     signOut: 'Sign out',
@@ -268,7 +263,7 @@ export const en: Texts = {
   },
   keys: {
     title: 'API keys',
-    text: 'For other programs, one key each. They can read your subjects, decks, study status and lecture notes, and change nothing.',
+    text: 'For other programs, one key each. They can read your subjects, decks, cards, study status and lecture notes, and change nothing.',
     add: 'New key',
     forWhat: 'For which program?',
     create: 'Create key',

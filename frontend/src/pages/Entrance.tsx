@@ -3,7 +3,7 @@ import { SignInForm } from '@/components/auth/SignInForm'
 import { usePendingReviews } from '@/hooks/usePendingReviews'
 import { t } from '@/lib/i18n'
 
-/** Instead of Scio while signing in is required and this browser is not signed in. */
+/** Instead of Scio while this browser is not signed in. */
 export default function Entrance({ page }: { page: 'setup' | 'sign-in' }) {
   const { pending } = usePendingReviews()
   return (

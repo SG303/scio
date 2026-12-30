@@ -1,15 +1,8 @@
 import type { Page } from '@playwright/test'
-import { card, expect, test, toast } from './fixtures'
+import { card, expect, PASSWORD, test, toast } from './fixtures'
 
-const PASSWORD = 'demo-password'
-
-/** Changes the sign-in on the server; returns the setup code. */
-async function server(page: Page, change: { required?: boolean; account?: boolean; expire?: boolean }) {
-  const query = new URLSearchParams(Object.entries(change).map(([key, value]) => [key, String(value)]))
-  return (await (await page.request.post(`/e2e/auth?${query}`)).json()).code as string
-}
-const signInRequired = (page: Page) => server(page, { required: true, account: true })
-const expire = (page: Page) => server(page, { expire: true })
+/** Ends the sign-in on the server; the browser still has its cookie. */
+const expire = (page: Page) => page.request.post('/e2e/auth')
 
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Please sign in again' })
 const bar = (page: Page) => page.getByRole('status').filter({ hasText: 'Not signed in' }).last()
@@ -36,64 +29,46 @@ async function stored(page: Page) {
 
 test.use({ allowedErrors: [/status of (400|401|429)|ERR_FAILED/] })
 
-test.describe('while signing in is optional', () => {
-  test('create the account with the code, change the password, sign out and in', async ({ page }) => {
-    const code = await server(page, {})
-    await page.goto('/settings/account')
-    await expect(page.getByText('Scio is open to every device')).toBeVisible()
+test('create the account with the code, change the password, sign out and in', async ({ page }) => {
+  const { code } = await (await page.request.post('/e2e/auth?account=false')).json()
+  await page.goto('/settings/account')
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
 
-    const fill = async (label: string, text: string) => page.getByLabel(label, { exact: true }).fill(text)
-    await fill('One-time code', 'WRONG-23')
-    await fill('User name', 'Demo')
-    await fill('Password', PASSWORD)
-    await fill('Repeat password', 'something else')
-    await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(page.getByRole('alert')).toHaveText('The two passwords are not the same.')
-    await fill('Repeat password', PASSWORD)
-    await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(page.getByRole('alert')).toHaveText('The setup code is not correct.')
-    await fill('One-time code', code.toLowerCase())
-    await page.getByRole('button', { name: 'Create account' }).click()
-    await expect(page.getByRole('heading', { name: 'Signed in as demo' })).toBeVisible()
+  const fill = async (label: string, text: string) => page.getByLabel(label, { exact: true }).fill(text)
+  await fill('One-time code', 'WRONG-23')
+  await fill('User name', 'Demo')
+  await fill('Password', PASSWORD)
+  await fill('Repeat password', 'something else')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('alert')).toHaveText('The two passwords are not the same.')
+  await fill('Repeat password', PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('alert')).toHaveText('The setup code is not correct.')
+  await fill('One-time code', code.toLowerCase())
+  await page.getByRole('button', { name: 'Create account' }).click()
+  // On to the page that was asked for
+  await expect(page.getByRole('heading', { name: 'Signed in as demo' })).toBeVisible()
 
-    await fill('Current password', 'wrong-password')
-    await fill('New password', 'new-password-1')
-    await fill('Repeat new password', 'new-password-1')
-    await page.getByRole('button', { name: 'Change password' }).click()
-    await expect(page.getByRole('alert')).toHaveText('The current password is wrong.')
-    await fill('Current password', PASSWORD)
-    await page.getByRole('button', { name: 'Change password' }).click()
-    await expect(toast(page)).toHaveText('Password changed. Other devices are signed out.')
+  await fill('Current password', 'wrong-password')
+  await fill('New password', 'new-password-1')
+  await fill('Repeat new password', 'new-password-1')
+  await page.getByRole('button', { name: 'Change password' }).click()
+  await expect(page.getByRole('alert')).toHaveText('The current password is wrong.')
+  await fill('Current password', PASSWORD)
+  await page.getByRole('button', { name: 'Change password' }).click()
+  await expect(toast(page)).toHaveText('Password changed. Other devices are signed out.')
 
-    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
-    await signIn(page)
-    await expect(page.getByRole('alert')).toHaveText('User name or password is wrong.')
-    await signIn(page, 'new-password-1')
-    await expect(page.getByRole('heading', { name: 'Signed in as demo' })).toBeVisible()
-  })
-
-  test('Scio works as before without an account and after an expiry', async ({ page }) => {
-    await page.goto('/flashcards/1/study')
-    await rate(page, 'Red Planet', 'Good')
-    await expect(card(page)).toContainText('third planet')
-    await expect(sheet(page)).toHaveCount(0)
-
-    await server(page, { account: true })
-    await page.goto('/settings/account')
-    await signIn(page)
-    await expect(page.getByRole('heading', { name: 'Signed in as demo' })).toBeVisible()
-    await expire(page)
-    await page.goto('/')
-    await expect(page.getByText('Recent tests')).toBeVisible()
-    await expect(bar(page)).toHaveCount(0)
-  })
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await signIn(page)
+  await expect(page.getByRole('alert')).toHaveText('User name or password is wrong.')
+  await signIn(page, 'new-password-1')
+  await expect(page.getByRole('heading', { name: 'Signed in as demo' })).toBeVisible()
 })
 
 test('a key for another program: create, use, revoke', async ({ page, playwright, baseURL }) => {
-  await server(page, { account: true })
-  await page.goto('/settings/account')
-  await signIn(page)
+  await page.goto('/settings')
   await page.getByRole('link', { name: 'API keys' }).click()
   await page.getByRole('button', { name: 'New key' }).click()
   await page.getByLabel('For which program?').fill('life-hub')
@@ -126,9 +101,9 @@ test('a key for another program: create, use, revoke', async ({ page, playwright
   await program.dispose()
 })
 
-test.describe('once signing in is required', () => {
+test.describe('signed out', () => {
   test('nothing shows before signing in', async ({ page }) => {
-    await signInRequired(page)
+    await expire(page)
     await page.goto('/subjects')
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
     await expect(page.getByText('Basic Astronomy')).toHaveCount(0)
@@ -137,16 +112,43 @@ test.describe('once signing in is required', () => {
     await expect(page.getByText('Basic Astronomy')).toBeVisible()
   })
 
-  test('without an account the setup comes first', async ({ page }) => {
-    await server(page, { required: true })
-    await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
+  test('the sign-in page is German on a device in German', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('scio-language', 'de'))
+    await expire(page)
+    await page.goto('/flashcards/1/study')
+    await expect(page.getByRole('heading', { name: 'Anmelden' })).toBeVisible()
+    await page.getByLabel('Benutzername').fill('demo')
+    await page.getByLabel('Passwort').fill(PASSWORD)
+    await page.getByRole('button', { name: 'Anmelden' }).click()
+    await expect(card(page)).toContainText('Red Planet')
+  })
+
+  test('opened without a connection, the page stays open when the sign-in has expired', async ({ page }) => {
+    await page.goto('/flashcards/1/study')
+    await expect(card(page)).toContainText('Red Planet')
+    const before = await stored(page)
+    await page.route('**/api/**', (route) => route.abort())
+    await page.reload()
+    await rate(page, 'Red Planet', 'Good')
+    await expect(card(page)).toContainText('third planet')
+
+    await expire(page)
+    await page.unroute('**/api/**')
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    // The connection is back, but the page and the card on it stay
+    await expect(bar(page)).toContainText('1 rating waits on this device')
+    await rate(page, 'third planet', 'Good')
+    await expect(bar(page)).toContainText('2 ratings wait on this device')
+    await expect(sheet(page)).toHaveCount(0)
+    await bar(page).getByRole('button', { name: 'Sign in' }).click()
+    await signIn(page)
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(card(page)).toContainText('brightest rings')
+    await expect.poll(() => stored(page)).toBe(before + 2)
   })
 
   test('studying: ratings wait through two expiries and count once', async ({ page }) => {
-    await signInRequired(page)
     await page.goto('/flashcards/1/study')
-    await signIn(page)
     await rate(page, 'Red Planet', 'Good')
     await expect(card(page)).toContainText('third planet')
     const before = await stored(page)
@@ -189,9 +191,7 @@ test.describe('once signing in is required', () => {
   })
 
   test('notes: nothing typed is lost, and typing is not interrupted', async ({ page }) => {
-    await signInRequired(page)
     await page.goto('/subjects/1')
-    await signIn(page)
     await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
     const editor = page.locator('.ProseMirror')
     // Loaded first: a note that cannot be loaded would rightly ask to sign in
@@ -213,9 +213,7 @@ test.describe('once signing in is required', () => {
   })
 
   test('a form waits for the sign-in and is saved once', async ({ page }) => {
-    await signInRequired(page)
     await page.goto('/flashcards/1')
-    await signIn(page)
     await page.getByRole('button', { name: 'Add new card' }).click()
     await page.getByLabel('Question').fill('Which planet is the coldest?')
     await page.getByLabel('Answer').fill('Uranus')
@@ -237,9 +235,7 @@ test.describe('once signing in is required', () => {
   })
 
   test('the background never opens the sheet, a new page does', async ({ page }) => {
-    await signInRequired(page)
     await page.goto('/')
-    await signIn(page)
     await expect(page.getByText('Recent tests')).toBeVisible()
     for (const _ of ['first', 'second']) {
       await expire(page)
@@ -264,9 +260,7 @@ test.describe('once signing in is required', () => {
   })
 
   test('signing in in another tab closes the sheet', async ({ page, context }) => {
-    await signInRequired(page)
     await page.goto('/settings/models')
-    await signIn(page)
     await expect(page.getByText('Verification model').first()).toBeVisible()
     await expire(page)
     await page.getByRole('switch').first().click()
@@ -281,9 +275,7 @@ test.describe('once signing in is required', () => {
   })
 
   test('without a connection nobody is signed out', async ({ page }) => {
-    await signInRequired(page)
     await page.goto('/flashcards/1/study')
-    await signIn(page)
     await expect(card(page)).toBeVisible()
     await page.route('**/api/**', (route) => route.abort())
     await rate(page, 'Red Planet', 'Good')

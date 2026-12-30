@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { choose, expect, rowAction, test, toast } from './fixtures'
+import { choose, expect, rowAction, test, toast, write } from './fixtures'
 
 test.use({ viewport: { width: 320, height: 700 }, isMobile: true, hasTouch: true, allowedErrors: [/status of (404|409|500)/] })
 
@@ -8,11 +8,7 @@ const long = (name: string) => `${name}_Zusammenfassung_Herbstsemester_Version2_
 
 /** Gives everything that has a name a long one. */
 async function useLongNames(page: Page) {
-  const api = async (method: 'post' | 'put' | 'patch', path: string, options: Parameters<Page['request']['post']>[1]) => {
-    const response = await page.request[method](`/api${path}`, options)
-    expect(response.ok(), `${method} ${path}`).toBe(true)
-    return response.json()
-  }
+  const api = write.bind(null, page)
   const upload = new FormData()
   upload.set('title', long('Dokument'))
   upload.set('doc_type', 'study_guide')
@@ -35,8 +31,6 @@ async function useLongNames(page: Page) {
   }
   await api('patch', '/lectures/1', { data: { title: long('Notiz') } })
   await api('post', '/subjects/1/lectures', { data: { title: long('Notiz') } })
-  await page.request.post('/e2e/auth?account=true')
-  await page.request.post('/api/auth/login', { data: { username: 'demo', password: 'demo-password' } })
   await api('post', '/auth/keys', { data: { name: long('Programm').slice(0, 60) } })
 }
 

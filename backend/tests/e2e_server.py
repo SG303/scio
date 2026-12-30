@@ -2,9 +2,9 @@
 
 Runs the real app on an empty database in a temporary directory, serves the
 built frontend from the same origin (like the Docker image) and adds
-POST /e2e/reset, which puts the sample data back before every test, and
-POST /e2e/auth for the sign-in. Uses no
-API key and reads no .env file; every outgoing request fails.
+POST /e2e/reset, which puts the sample data back before every test and signs
+the browser in, and POST /e2e/auth to end that. Uses no API key and reads no
+.env file; every outgoing request fails.
 
 Usage (from frontend/): uv run --project ../backend python ../backend/tests/e2e_server.py PORT
 """
@@ -342,17 +342,21 @@ async def seed(db) -> None:
 
 
 def build_app():
+    from fastapi import Response
     from fastapi.responses import FileResponse
     from sqlalchemy import delete
 
+    from app.auth_middleware import session_cookie
     from app.config import get_settings
     from app.database import Base, async_session, engine
     from app.main import app
     from app.models import AuthSession, User
-    from app.services import auth, openrouter
+    from app.services import auth, db_backup, openrouter
     from app.services.passwords import Attempts, hash_password
 
     freeze_clock()
+    # The daily backup would show up in the settings in the middle of a long run
+    db_backup.FIRST_BACKUP_DELAY_SECONDS = 24 * 60 * 60
 
     # Made-up prices, so the app never asks OpenRouter for the real list
     openrouter._model_cache.data = {
@@ -367,30 +371,28 @@ def build_app():
     openrouter._model_cache.expires = datetime.max
 
     @app.post("/e2e/reset")
-    async def reset() -> dict[str, bool]:
+    async def reset(response: Response) -> dict[str, bool]:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.drop_all)
             await conn.run_sync(Base.metadata.create_all)
-        auth.SIGN_IN_REQUIRED = False
         auth.attempts = Attempts()
         async with async_session() as db:
             await seed(db)
-            await auth.prepare_setup(db, get_settings().database_path)
+            db.add(User(id=1, username="demo", password_hash=await hash_password(PASSWORD)))
+            await db.commit()
+            token = await auth.sign_in(db, "e2e", username="demo", password=PASSWORD)
+        response.headers["Set-Cookie"] = session_cookie(token, secure=False)
         return {"ok": True}
 
     @app.post("/e2e/auth")
-    async def set_auth(
-        required: bool | None = None, account: bool = False, expire: bool = False
-    ) -> dict[str, str]:
-        """Require signing in, create the account demo, end all sessions; the setup code."""
-        if required is not None:
-            auth.SIGN_IN_REQUIRED = required
+    async def end_auth(account: bool = True) -> dict[str, str]:
+        """End all sessions, or remove the account too; the setup code."""
         async with async_session() as db:
-            if account:
-                db.add(User(id=1, username="demo", password_hash=await hash_password(PASSWORD)))
-            if expire:
-                await db.execute(delete(AuthSession))
+            await db.execute(delete(AuthSession))
+            if not account:
+                await db.execute(delete(User))
             await db.commit()
+            await auth.prepare_setup(db, get_settings().database_path)
         return {"code": auth.setup_code._code or ""}
 
     # Looked up by name, so a request never reaches any other file

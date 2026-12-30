@@ -567,8 +567,6 @@ export interface Lecture {
 export interface SessionInfo {
   /** setup: there is no account yet */
   state: 'setup' | 'signed_out' | 'signed_in'
-  /** Whether Scio can only be used after signing in */
-  required: boolean
   username: string | null
   other_sessions: number
   /** For devices that have not chosen one; null: the browser decides */

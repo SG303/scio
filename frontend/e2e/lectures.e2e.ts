@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, lectureSaved, row, rowAction, test, toast } from './fixtures'
+import { expect, lectureSaved, row, rowAction, test, toast, write } from './fixtures'
 
 test('open a lecture, edit it, keep it open while browsing', async ({ page }) => {
   await page.goto('/subjects/1')
@@ -137,7 +137,7 @@ test.describe('text typed right before', () => {
   })
 
   test('opening another lecture is saved', async ({ page }) => {
-    await page.request.post('/api/subjects/1/lectures', { data: { title: 'Second lecture' } })
+    await write(page, 'post', '/subjects/1/lectures', { data: { title: 'Second lecture' } })
     const dock = await typeAndStopClock(page)
     await dock.getByRole('button', { name: 'Minimize editor' }).click()
     await page.getByRole('button', { name: 'Second lecture', exact: true }).click()
@@ -180,7 +180,7 @@ test.describe('text typed right before', () => {
 // Not even asked for: a refused request would be an error in the console
 test('pictures on other websites are not loaded and appear as links', async ({ page }) => {
   const content = 'Look:\n\n![Moon](https://example.com/moon.png)\n\nIn a ![line](https://example.com/moon.png) too.'
-  await page.request.patch('/api/lectures/1', { data: { content } })
+  await write(page, 'patch', '/lectures/1', { data: { content } })
   await page.goto('/subjects/1')
   await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
   const editor = page.locator('.ProseMirror')

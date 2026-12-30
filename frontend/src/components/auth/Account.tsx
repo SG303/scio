@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
 import { AuthField } from '@/components/auth/AuthField'
-import { SetupForm } from '@/components/auth/SetupForm'
 import { SignInForm } from '@/components/auth/SignInForm'
 import { textButtonClass } from '@/components/List'
 import { QueryState } from '@/components/QueryState'
@@ -34,27 +33,16 @@ function useAction() {
 
 const noteClass = 'max-w-[55ch] text-[13px] text-muted-foreground'
 
-/** The account in the settings: create it, sign in, or change the password. */
+/** The account in the settings; signed out only while the open page stays open after an expiry. */
 export function Account() {
   const session = useSession()
   if (!session) return <QueryState error={new Error('unreachable')} onRetry={() => void gate.check()} />
+  if (session.state === 'signed_in') return <SignedIn session={session} />
   return (
-    <>
-      {session.state === 'signed_in' ? (
-        <SignedIn session={session} />
-      ) : (
-        <section className="max-w-md space-y-4">
-          <h2 className="text-lg font-semibold">{session.state === 'setup' ? t.account.create : t.signIn}</h2>
-          <p className={noteClass}>{session.state === 'setup' ? t.account.createNote : t.account.signInNote}</p>
-          {session.state === 'setup' ? <SetupForm /> : <SignInForm />}
-        </section>
-      )}
-      {!session.required && (
-        <p className={noteClass}>
-          {session.state === 'signed_in' ? t.account.openSignedIn : t.account.openForAll}
-        </p>
-      )}
-    </>
+    <section className="max-w-md space-y-4">
+      <h2 className="text-lg font-semibold">{t.signIn}</h2>
+      <SignInForm />
+    </section>
   )
 }
 

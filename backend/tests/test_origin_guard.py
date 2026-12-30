@@ -1,4 +1,6 @@
-"""Reject foreign form writes while keeping LAN and development access."""
+"""Reject foreign form writes while keeping LAN and development access.
+
+What passes this check gets a 401 here, because nobody is signed in."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -20,24 +22,20 @@ def test_same_origin_network_access_is_allowed(base_url):
 
     client = TestClient(app, base_url=base_url)
     response = client.post("/api/does-not-exist", headers={"Origin": base_url})
-    assert response.status_code == 404
+    assert response.status_code == 401
 
 
-def test_cli_and_explicit_dev_origins_still_work():
+def test_only_explicit_dev_origins_may_write_and_everyone_may_ask():
     from app.main import app
 
     client = TestClient(app)
-    assert client.post("/api/does-not-exist").status_code == 404
+    assert client.post("/api/does-not-exist").status_code == 403
     assert (
         client.post("/api/does-not-exist", headers={"Origin": "http://localhost:3000"}).status_code
-        == 404
-    )
-    assert (
-        client.post("/api/does-not-exist", headers={"Sec-Fetch-Site": "cross-site"}).status_code
-        == 403
+        == 401
     )
     foreign_read = client.get("/api/does-not-exist", headers={"Origin": "https://evil.invalid"})
-    assert foreign_read.status_code == 404
+    assert foreign_read.status_code == 401
 
 
 def test_cors_wildcard_does_not_enable_foreign_writes(monkeypatch):

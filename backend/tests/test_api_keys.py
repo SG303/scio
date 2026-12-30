@@ -44,7 +44,6 @@ def test_a_key_is_shown_once_and_only_its_hash_is_stored(scio, owner, caplog):
     assert created["key"] not in caplog.text
 
 
-@pytest.mark.usefixtures("required")
 def test_a_key_reads_what_the_programs_need_and_nothing_else(owner):
     """Every route once, with a valid key: only the list answers."""
     client = program(create(owner)["key"])
@@ -61,6 +60,28 @@ def test_a_key_reads_what_the_programs_need_and_nothing_else(owner):
     assert client.get("/openapi.json").json()["info"]["version"] == main.VERSION
 
 
+def test_a_key_reads_the_cards_of_a_deck_and_changes_none(owner):
+    owner.post("/api/flashcards/decks", json={"title": "Planets"})
+    card = {"front": "Which planet is red?", "back": "Mars"}
+    assert owner.post("/api/flashcards/decks/1/cards", json=card).status_code == 200
+    client = program(create(owner, "Quiz")["key"])
+
+    [read] = client.get("/api/flashcards/decks/1/cards").json()
+    assert (read["id"], read["front"], read["back"]) == (1, card["front"], card["back"])
+    assert client.get("/api/flashcards/decks/2/cards").status_code == 404
+    for method, path, body in (
+        ("POST", "/api/flashcards/decks/1/cards", card),
+        ("POST", "/api/flashcards/cards/1/review", {"rating": 3}),
+        ("POST", "/api/flashcards/cards/1/explanation", {}),
+        ("POST", "/api/flashcards/cards/1/explanation/ask", {}),
+        ("PUT", "/api/flashcards/cards/1", {"front": "x"}),
+        ("DELETE", "/api/flashcards/cards/1", None),
+        ("GET", "/api/flashcards/decks/1", None),
+    ):
+        assert refusal(client.request(method, path, json=body)) == (403, "session_required"), path
+    assert owner.get("/api/flashcards/decks/1/cards").json() == [read]
+
+
 def refusal_of_key(answer):
     return answer.status_code == 403 and answer.json().get("code") == "session_required"
 
@@ -75,7 +96,6 @@ def test_every_listed_route_exists():
     "header", ["Bearer wrong", "bearer wrong", "Bearer", "Bearer ", "BEARER  ", "Bearer a b"]
 )
 def test_a_wrong_or_empty_key_is_refused_even_next_to_a_valid_cookie(owner, header):
-    """Also while signing in is optional: a program must notice at once."""
     answer = owner.get("/api/subjects", headers={"authorization": header})
     assert refusal(answer) == (401, "invalid_key")
     assert owner.get("/api/subjects").status_code == 200
@@ -148,7 +168,6 @@ def test_last_used_is_noted_at_most_once_a_minute(scio, owner):
     assert last_used() > first
 
 
-@pytest.mark.usefixtures("required")
 def test_a_wrong_origin_is_refused_and_none_is_needed_with_a_key(owner):
     key = create(owner)["key"]
     write = {"json": {"title": "x"}}
@@ -157,7 +176,6 @@ def test_a_wrong_origin_is_refused_and_none_is_needed_with_a_key(owner):
     assert refusal(program(key).post("/api/subjects", **write)) == (403, "session_required")
 
 
-@pytest.mark.usefixtures("required")
 def test_without_a_key_a_program_is_told_to_send_one(scio):
     client = TestClient(main.app, base_url=HOST)
     for path in ("/api/subjects", "/api/flashcards/streak", "/openapi.json"):
@@ -165,11 +183,13 @@ def test_without_a_key_a_program_is_told_to_send_one(scio):
 
 
 def test_the_answers_keep_what_the_programs_read(owner):
-    """life-hub (src/modules/integrations/scio.ts) and the Obsidian plugin
-    (src/sync.ts). Fields may be added, never removed or renamed."""
+    """life-hub (src/modules/integrations/scio.ts), the Obsidian plugin
+    (src/sync.ts) and an assistant that asks questions from the cards. Fields may
+    be added, never removed or renamed."""
     owner.post("/api/subjects", json={"title": "Astronomy"})
     owner.post("/api/subjects/1/lectures", json={"title": "Moon"})
     owner.post("/api/flashcards/decks", json={"title": "Planets", "subject_id": 1})
+    owner.post("/api/flashcards/decks/1/cards", json={"front": "Red?", "back": "Mars"})
     client = program(create(owner)["key"])
 
     def fields(path):
@@ -188,6 +208,14 @@ def test_the_answers_keep_what_the_programs_read(owner):
         "new_available",
         "subject_id",
         "title",
+    }
+    assert fields("/api/flashcards/decks/1/cards") >= {
+        "back",
+        "deck_id",
+        "front",
+        "id",
+        "next_review_at",
+        "state",
     }
     assert fields("/api/subjects") >= {"id", "title"}
     assert fields("/api/subjects/1/lectures") >= {"id", "subject_id", "updated_at"}

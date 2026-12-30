@@ -3,6 +3,9 @@ import { test as base, expect, type Locator, type Page } from '@playwright/test'
 export const WORKERS = 4
 export const FIRST_PORT = 18910
 
+/** Of the invented account "demo", see backend/tests/e2e_server.py. */
+export const PASSWORD = 'demo-password'
+
 /** Half a minute after NOW in backend/tests/e2e_server.py, so no saved time lies in the future. */
 const NOW = new Date('2026-03-11T10:00:30Z')
 
@@ -12,7 +15,7 @@ type Fixtures = {
 }
 
 /**
- * Every test starts with the same sample data and the same fixed time. It
+ * Every test starts signed in, with the same sample data and the same fixed time. It
  * fails on errors in the browser console and on requests to other hosts.
  */
 export const test = base.extend<Fixtures>({
@@ -23,7 +26,7 @@ export const test = base.extend<Fixtures>({
     await provide(`http://127.0.0.1:${FIRST_PORT + testInfo.parallelIndex}`)
   },
 
-  page: async ({ page, baseURL, request, allowedErrors }, provide) => {
+  page: async ({ page, baseURL, allowedErrors }, provide) => {
     const problems: string[] = []
     const report = (text: string) => {
       if (!allowedErrors.some((allowed) => allowed.test(text))) problems.push(text)
@@ -43,7 +46,8 @@ export const test = base.extend<Fixtures>({
     // Starts at NOW and runs on: a stopped clock would block the editor's autosave
     await page.clock.install({ time: NOW })
 
-    const reset = await request.post('/e2e/reset')
+    // Not the fixture `request`: this one shares its cookies with the page
+    const reset = await page.request.post('/e2e/reset')
     expect(reset.ok()).toBe(true)
 
     await provide(page)
@@ -53,6 +57,19 @@ export const test = base.extend<Fixtures>({
 })
 
 export { expect }
+
+/** Writes to the server like the page would: a browser always names the origin. */
+export async function write(
+  page: Page,
+  method: 'post' | 'put' | 'patch',
+  path: string,
+  options: Parameters<Page['request']['post']>[1]
+) {
+  const { origin } = new URL((await page.request.get('/api/health')).url())
+  const response = await page.request[method](`/api${path}`, { ...options, headers: { origin } })
+  expect(response.ok(), `${method} ${path}`).toBe(true)
+  return response.json()
+}
 
 /** A row of the shared List component, found by the text of its title. */
 export function row(page: Page, title: string): Locator {

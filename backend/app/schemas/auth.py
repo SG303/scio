@@ -11,8 +11,9 @@ class SessionInfo(BaseModel):
 
     # setup: there is no account yet
     state: Literal["setup", "signed_out", "signed_in"]
-    # Whether Scio can only be used after signing in
-    required: bool
+    # Always, since 0.24.0. Pages from before, still open or in the cache of the
+    # service worker, show the sign-in only when this is set.
+    required: Literal[True] = True
     username: str | None = None
     other_sessions: int = 0
     # For devices that have not chosen one; None: the browser decides

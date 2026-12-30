@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.auth_middleware import AuthMiddleware
+from app.auth_middleware import AuthMiddleware, bearer_token
 from app.config import get_settings
 from app.database import async_session, init_db
 from app.errors import ApiError
@@ -176,13 +176,20 @@ async def protect_mutations(request: Request, call_next):
         origin = request.headers.get("origin")
         # The host only: a proxy that ends HTTPS keeps it, the scheme is lost
         same_host = origin is not None and urlsplit(origin).netloc == request.headers.get("host")
-        if (
-            origin is not None
-            and not same_host
-            and origin not in [o for o in cors_origins if o != "*"]
-        ) or (origin is None and request.headers.get("sec-fetch-site") == "cross-site"):
+        if origin is None:
+            # Browsers always send it. Other programs have a key, which no other
+            # site can make a browser send along.
+            allowed = bearer_token(request.headers) is not None
+        else:
+            allowed = same_host or origin in [o for o in cors_origins if o != "*"]
+        if not allowed:
             return JSONResponse(
-                status_code=403, content={"detail": "Cross-origin writes are not allowed"}
+                status_code=403,
+                content={
+                    "detail": "Writing needs the Origin header of this address"
+                    if origin is None
+                    else "Cross-origin writes are not allowed"
+                },
             )
     response = await call_next(request)
     # No other site may show Scio in a frame and trick a click on a hidden button
