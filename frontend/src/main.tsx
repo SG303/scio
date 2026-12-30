@@ -5,7 +5,7 @@ import App from './App'
 import { Toaster } from '@/components/Toaster'
 import { ThemeProvider } from '@/lib/theme'
 import { LectureEditorProvider } from '@/lib/lectureEditor'
-import { isLanguageChosen, useLanguage } from '@/lib/i18n'
+import { isLanguageChosen, keepLanguage, useLanguage } from '@/lib/i18n'
 import { gate } from '@/lib/session'
 import { isSignedOut } from '@/services/api'
 import './index.css'
@@ -43,19 +43,24 @@ const queryClient = new QueryClient({
   },
 })
 
-/** The texts are read while rendering, so another language builds the page again. */
+/**
+ * Renders everything again when the language changes, because the texts are read
+ * while rendering. Never with a `key`: building the page anew would lose what is
+ * typed, an open note or a study session.
+ */
 function Scio() {
-  const language = useLanguage()
+  useLanguage()
   return (
-    <React.Fragment key={language}>
+    <>
       <App />
       {/* P3.1: global toast notifications for failed backend calls */}
       <Toaster />
-    </React.Fragment>
+    </>
   )
 }
 
 function render() {
+  keepLanguage()
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <ThemeProvider>

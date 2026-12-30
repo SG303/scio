@@ -242,13 +242,15 @@ AGENTS.md.
   row. Studying, practising and taking a test hide the navigation.
 - **Languages (`src/lib/i18n/`):** `t` holds the texts of the current language and
   is a live binding, so helpers outside of components can use it, too. In exchange,
-  changing the language builds the whole page again (`key` in `main.tsx`); an open
-  lecture note survives, because its text is saved as a draft with every change. The choice is
-  in `localStorage`. Without one the server decides (`default_language` in
+  changing the language renders the whole page again (`main.tsx`), so no text may be
+  kept in a state, a memo or a `React.memo` component. The page is never built anew:
+  that lost the last words of an open note and everything typed into a form. Only
+  the menus inside the note editor stay in the old language until a note is opened
+  again. The choice is in `localStorage`. Without one the server decides (`default_language` in
   `/api/auth/session`): `startup.remember_language` stores `de` once for
   installations from before 0.23.0 and nothing for new ones, where the browser
   decides. Only the very first visit of a device waits for that answer (at most
-  1.5 s). Server errors carry `code` and `params`; English shows the message of the
+  1.5 s); a later answer counts from the next start on. Server errors carry `code` and `params`; English shows the message of the
   server, German the text for the code, and an unknown code keeps the original (e.g.
   what an AI provider answered). The language of generated cards is a separate
   setting and is stored in English, because it goes into the prompt.

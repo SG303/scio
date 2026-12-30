@@ -5,7 +5,7 @@ import { errorsDe } from './errors.de'
 
 // The language of this device. `t` holds the texts of the current language and
 // can be read everywhere, also outside of components: when the language
-// changes, the whole page is built again (see main.tsx).
+// changes, the whole page is rendered again (see main.tsx).
 
 export type Language = 'de' | 'en'
 
@@ -38,12 +38,16 @@ export const isLanguageChosen = () => chosen() !== null
 /** For Intl: Swiss formats in both languages. */
 export const locale = () => (language === 'de' ? 'de-CH' : 'en-CH')
 
-export function setLanguage(next: Language): void {
+function remember(next: Language): void {
   try {
     localStorage.setItem(STORAGE_KEY, next)
   } catch {
     // storage unavailable (private mode): the choice lasts for this visit
   }
+}
+
+export function setLanguage(next: Language): void {
+  remember(next)
   if (typeof document !== 'undefined') document.documentElement.lang = next
   if (next === language) return
   language = next
@@ -51,9 +55,21 @@ export function setLanguage(next: Language): void {
   listeners.forEach((listener) => listener())
 }
 
-/** What the server suggests, unless this device has its own choice. */
+let isShown = false
+
+/** The page is shown from here on: its language changes only when the user does it. */
+export function keepLanguage(): void {
+  isShown = true
+}
+
+/**
+ * What the server suggests, unless this device has its own choice. An answer
+ * that comes too late counts from the next start on.
+ */
 export function adoptLanguage(suggested: Language | null | undefined): void {
-  if (suggested && !isLanguageChosen()) setLanguage(suggested)
+  if (!suggested || isLanguageChosen()) return
+  if (isShown) remember(suggested)
+  else setLanguage(suggested)
 }
 
 export const useLanguage = (): Language =>

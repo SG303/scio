@@ -79,6 +79,61 @@ test('language: chosen per device, German from the server for an older installat
   await expect(page.getByRole('link', { name: 'Study', exact: true })).toBeVisible()
 })
 
+test('changing the language keeps what is open, down to the last word', async ({ page }) => {
+  await page.goto('/subjects/1')
+  await page.getByRole('button', { name: 'The inner planets', exact: true }).click()
+  const editor = page.locator('.ProseMirror')
+  await expect(editor).toContainText('for distances.')
+  await page.getByRole('button', { name: 'Minimize editor' }).click()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('link', { name: 'Language' }).click()
+  const german = page.getByRole('button', { name: 'Deutsch' })
+  await expect(german).toBeVisible()
+  await page.getByRole('button', { name: 'Open notes: The inner planets' }).click()
+  await editor.getByText('for distances.').click()
+  await page.keyboard.press('End')
+  // The editor reports changes 200 ms late; with the clock stopped it has not
+  // done so when the language changes behind the note
+  await page.clock.pauseAt('2026-03-11T11:00:00Z')
+  await page.keyboard.type(' Last words.')
+  await german.dispatchEvent('click')
+  await expect(page.getByRole('button', { name: 'Notiz ins Reine' })).toBeVisible()
+  await expect(editor).toContainText('for distances. Last words.')
+
+  await page.clock.resume()
+  const onServer = async () => (await (await page.request.get('/api/lectures/1')).json()).content
+  await expect.poll(onServer).toContain('for distances. Last words.')
+
+  // Every part of the page has the new texts, also the ones that stayed
+  await page.getByRole('button', { name: 'Verkleinern' }).click()
+  await expect(page.getByRole('button', { name: 'Notiz öffnen: The inner planets' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toContainText('Fächer')
+  await expect(page.getByRole('heading', { level: 1, name: 'Einstellungen' })).toBeVisible()
+  await expect(german).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('a language that the server names late waits for the next start', async ({ page }) => {
+  const session = await (await page.request.get('/api/auth/session')).json()
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route('**/api/auth/session', async (route) => {
+    await held
+    await route.fulfill({ json: { ...session, default_language: 'de' } })
+  })
+  // Scio opens without the answer, in the language of the browser
+  await page.goto('/flashcards/1')
+  await page.getByRole('button', { name: 'Add new card' }).click()
+  await page.getByLabel('Question').fill('Half a question')
+  answer()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('scio-language'))).toBe('de')
+
+  await expect(page.getByRole('dialog', { name: 'Add new card' })).toBeVisible()
+  await expect(page.getByLabel('Question')).toHaveValue('Half a question')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Neue Karte' })).toBeVisible()
+})
+
 test('templates: create, delete and use one', async ({ page }) => {
   await page.goto('/settings')
   await page.getByRole('link', { name: 'Test templates' }).click()
