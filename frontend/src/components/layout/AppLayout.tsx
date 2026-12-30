@@ -11,6 +11,7 @@ import {
   Plus,
   Settings2,
 } from 'lucide-react'
+import { SignedOutBar } from '@/components/auth/SignedOutBar'
 import { ThemeSwitch } from '@/components/layout/ThemeSwitch'
 import { Button } from '@/components/ui/button'
 import {
@@ -165,6 +166,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         tabIndex={-1}
         className="mx-auto w-full max-w-[72rem] px-4 pb-28 pt-6 outline-hidden sm:px-8 nav:pb-12 nav:pt-10"
       >
+        <SignedOutBar className="mb-6 rounded-lg" />
         {children}
       </main>
 

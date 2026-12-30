@@ -560,3 +560,13 @@ export interface Lecture {
   created_at: string
   updated_at: string
 }
+
+/** Whether this browser is signed in (GET /api/auth/session). */
+export interface SessionInfo {
+  /** setup: there is no account yet */
+  state: 'setup' | 'signed_out' | 'signed_in'
+  /** Whether Scio can only be used after signing in */
+  required: boolean
+  username: string | null
+  other_sessions: number
+}

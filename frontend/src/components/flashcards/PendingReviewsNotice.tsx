@@ -4,6 +4,7 @@ import { CloudOff, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { usePendingReviews } from '@/hooks/usePendingReviews'
 import { queryKeys } from '@/lib/constants'
+import { useGate } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { discardStuckReviews, flushOfflineReviews } from '@/lib/offlineQueue'
 
@@ -20,7 +21,9 @@ export function PendingReviewsNotice({ className }: { className?: string }) {
   const [syncing, setSyncing] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
 
-  if (pending === 0) return null
+  // While signed out, SignedOutBar says how many wait and what to do
+  const { expired } = useGate()
+  if (pending === 0 || expired) return null
 
   const sync = async () => {
     setSyncing(true)

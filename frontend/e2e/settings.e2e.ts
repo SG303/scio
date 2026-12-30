@@ -24,7 +24,7 @@ test('models: switch off, add, choose the default', async ({ page }) => {
 
 test('templates: create, delete and use one', async ({ page }) => {
   await page.goto('/settings')
-  await page.getByRole('link', { name: 'Test templates' }).click()
+  await page.getByRole('link', { name: 'Templates' }).click()
   await page.getByRole('button', { name: 'New Template' }).click()
   const dialog = page.getByRole('dialog')
   await dialog.getByRole('button', { name: 'Continue' }).click()

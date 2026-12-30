@@ -366,12 +366,40 @@ AGENTS.md.
   The panel is a side panel from `md` up and a bottom sheet on phones;
   explaining and editing are disabled offline.
 - **Cross-origin write protection:** API mutations reject browser Origins
-  other than the request origin or an explicit `ALLOWED_ORIGINS` entry. `*`
-  only enables CORS reads, never arbitrary cross-origin writes. Requests
-  without Origin remain available to CLI clients unless `Sec-Fetch-Site` is
-  `cross-site`. Reverse proxies must preserve the public Host and forward
-  `X-Forwarded-Proto`; the Docker image sets `FORWARDED_ALLOW_IPS=*` so
-  uvicorn honours it from any peer (uvicorn's default only trusts 127.0.0.1,
-  which broke every write behind Traefik); the Vite development proxy
+  whose host is not the requested `Host`, unless `ALLOWED_ORIGINS` names them.
+  `*` only enables CORS reads, never arbitrary cross-origin writes. Only the
+  host is compared: a proxy that ends HTTPS passes it on, while the scheme is
+  lost. So nothing relies on `X-Forwarded-*` (the image trusted it from any
+  peer before 0.21.0, which would let everyone choose the address that failed
+  sign-ins are counted for). Requests without Origin remain available to CLI
+  clients unless `Sec-Fetch-Site` is `cross-site`. The Vite development proxy
   preserves Host too.
-
+- **Signing in (`services/auth.py`, `auth_middleware.py`):** one account, the
+  pattern of life-hub and batzen, with the same password format.
+  - *In steps:* until the owner says otherwise, `SIGN_IN_REQUIRED` is `False`:
+    account and sessions exist, everything stays open. It is a constant and not
+    a setting, so nobody can switch the sign-in off later. Tests set it.
+  - *Before the body:* an ASGI middleware decides, not a FastAPI dependency,
+    because FastAPI reads the whole upload before it asks its dependencies.
+    Every `/api/` route is closed unless it is in `OPEN_ROUTES`; a test walks
+    through all of them.
+  - *Races:* a session is only issued, and a password only changed, while the
+    password hash that was checked is still the stored one, in one transaction.
+    The fixed ID of the user lets one of two setups win.
+  - *Cookie:* `scio_session` lives 400 days, the session on the server 90 days
+    from its last use, extended at most once a day. `Secure` follows the scheme
+    in `Origin` (or `Referer`), because over plain HTTP the browser would drop
+    the cookie.
+  - *Expired while a page is open* (`lib/sessionGate.ts`): the server has done
+    nothing with a refused request, so what the user did waits for the sign-in
+    and is sent again. "Later" ends the waiting, the page keeps what was typed.
+    What refreshes in the background never opens the sheet and keeps the page
+    as it is; a bar says that the sign-in expired.
+  - *Ratings and notes* are safe on the device and never wait for the sign-in:
+    a 401 stops the rating log like a lost connection and counts no attempt.
+    Up to 0.20.0 a 401 deleted a rating for good, and the service worker can
+    show such a version once more after an update. Requests to rate a card
+    without the header `X-Scio-Client` therefore get a 503, which old versions
+    survive.
+  - *No connection* is not an expired sign-in: nothing asks, nothing is
+    signed out.

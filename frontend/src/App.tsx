@@ -6,6 +6,10 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { LectureDock } from '@/components/lectures/LectureDock'
 import { flushOfflineReviews, removeOldListCopies } from '@/lib/offlineQueue'
 import { queryKeys } from '@/lib/constants'
+import { useEntrance, useGate } from '@/lib/session'
+import { SessionSheet } from '@/components/auth/SessionSheet'
+import Entrance from '@/pages/Entrance'
+import AccountSettings from '@/pages/AccountSettings'
 import Dashboard from '@/pages/Dashboard'
 import Documents from '@/pages/Documents'
 import CreateTest from '@/pages/CreateTest'
@@ -28,6 +32,16 @@ import SubjectDetail from '@/pages/subjects/SubjectDetail'
 
 function App() {
   const queryClient = useQueryClient()
+  const entrance = useEntrance()
+  const { resumed } = useGate()
+
+  // Signed in again: load what could not be loaded meanwhile
+  useEffect(() => {
+    if (resumed === 0) return
+    queryClient.invalidateQueries({
+      predicate: ({ state }) => state.status === 'error' || state.isInvalidated,
+    })
+  }, [resumed, queryClient])
 
   // P6.4 fix: replay offline-queued reviews app-wide, not only while a study
   // session is open — otherwise ratings queued offline are never synced when
@@ -51,7 +65,10 @@ function App() {
     void flush()
     window.addEventListener('online', flush)
     return () => window.removeEventListener('online', flush)
-  }, [queryClient])
+    // resumed, entrance: also after signing in
+  }, [queryClient, resumed, entrance])
+
+  if (entrance) return <Entrance page={entrance} />
 
   return (
     <ErrorBoundary>
@@ -71,6 +88,7 @@ function App() {
             <Route path="/settings" element={<ModelsSettings />} />
             <Route path="/settings/providers" element={<ProvidersSettings />} />
             <Route path="/settings/templates" element={<TestTemplates />} />
+            <Route path="/settings/account" element={<AccountSettings />} />
             {/* Subject Routes */}
             <Route path="/subjects" element={<SubjectsPage />} />
             <Route path="/subjects/:subjectId" element={<SubjectDetail />} />
@@ -100,6 +118,7 @@ function App() {
         </AppLayout>
         {/* Lecture editor: stays open across navigation */}
         <LectureDock />
+        <SessionSheet />
       </Router>
     </ErrorBoundary>
   )

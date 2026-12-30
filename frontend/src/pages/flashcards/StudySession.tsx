@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { FlashcardStudy } from '@/components/flashcards/FlashcardStudy'
 import { ExplanationPanel } from '@/components/flashcards/ExplanationPanel'
 import { EditCardDialog, type CardContent } from '@/components/flashcards/EditCardDialog'
+import { SignedOutBar } from '@/components/auth/SignedOutBar'
 import { PendingReviewsNotice } from '@/components/flashcards/PendingReviewsNotice'
 import { NeedsAttentionHint } from '@/components/flashcards/NeedsAttention'
 import { PracticeDialog } from '@/components/flashcards/PracticeDialog'
@@ -26,6 +27,7 @@ import {
   canStartOfflineStudy,
   flushOfflineReviews,
   isNetworkError,
+  isUnavailable,
   newClientReviewId,
   nextSeq,
   OfflineStorageError,
@@ -224,7 +226,7 @@ export default function StudySession() {
   ) {
     setDecisionMade(true)
     setStartedOffline(true)
-    setIsOffline(true)
+    setIsOffline(isNetworkError(incompleteSessionError))
   }
 
   // P2.1: only after the check resolved — resume prompt data is applied once
@@ -286,7 +288,7 @@ export default function StudySession() {
   // Just loaded, or the server is unreachable and an earlier one is stored
   const listReady =
     list !== null
-    && (loadedList !== undefined || startedOffline || isNetworkError(error))
+    && (loadedList !== undefined || startedOffline || isUnavailable(error))
 
   if (listReady && study === null) {
     setStudy(showNext(null, openNow(list)))
@@ -509,7 +511,7 @@ export default function StudySession() {
       try {
         await endSession(sessionId, elapsedMs(sessionStartTime.current), list)
       } catch (err) {
-        if (!isNetworkError(err)) {
+        if (!isUnavailable(err)) {
           // Ratings are already saved per card — let the user decide whether
           // to retry closing the session or leave anyway
           exitRequestedRef.current = false
@@ -818,6 +820,8 @@ export default function StudySession() {
           </div>
         </div>
       )}
+
+      <SignedOutBar />
 
       {/* Ratings kept on this device; while offline the header says so */}
       {!isOffline && <PendingReviewsNotice className="mx-4 mt-4" />}

@@ -7,8 +7,10 @@ import { GenerationStatus } from '@/components/GenerationStatus'
 import { FinishLectureDialog } from './FinishLectureDialog'
 import { LectureCompare } from './LectureCompare'
 import { toast } from '@/components/Toaster'
-import { lecturesApi, modelsApi, settingsApi, subjectsApi } from '@/services/api'
+import { isSignedOut, lecturesApi, modelsApi, settingsApi, subjectsApi } from '@/services/api'
+import { SignedOutBar } from '@/components/auth/SignedOutBar'
 import { queryKeys } from '@/lib/constants'
+import { gate, useGate } from '@/lib/session'
 import type { Lecture } from '@/types'
 import {
   clearDraft,
@@ -27,7 +29,7 @@ const RETRY_DELAY_MS = 10_000
 
 type Mode = 'edit' | 'formatting' | 'compare'
 
-type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'offline'
+type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'offline' | 'signed-out'
 
 /** The open lecture: full-screen editor, or a bar at the bottom when minimized. */
 export function LectureDock() {
@@ -112,11 +114,15 @@ function EditorSession({
 
   const saveMutation = useMutation({
     mutationFn: (draft: LectureDraft) =>
-      lecturesApi.update(lecture.id, {
-        content: draft.content,
-        // an emptied title field keeps the stored title
-        ...(draft.title.trim() ? { title: draft.title } : {}),
-      }),
+      lecturesApi.update(
+        lecture.id,
+        {
+          content: draft.content,
+          // an emptied title field keeps the stored title
+          ...(draft.title.trim() ? { title: draft.title } : {}),
+        },
+        { autosave: true },
+      ),
   })
 
   const isDirty = () =>
@@ -148,9 +154,9 @@ function EditorSession({
         }
         return true
       },
-      () => {
+      (err) => {
         // the draft stays in localStorage; retry quietly in the background
-        setStatus('offline')
+        setStatus(isSignedOut(err) ? 'signed-out' : 'offline')
         schedule(RETRY_DELAY_MS)
         return false
       }
@@ -195,6 +201,12 @@ function EditorSession({
       window.clearTimeout(pending.current)
     }
   }, [registerFlush, start.restored])
+
+  // Signed in again: save at once instead of at the next retry
+  const { resumed } = useGate()
+  useEffect(() => {
+    if (resumed > 0) void saveRef.current()
+  }, [resumed])
 
   // Warn before leaving the page with changes not yet on the server
   useEffect(() => {
@@ -267,7 +279,8 @@ function EditorSession({
     // The AI must see exactly what is on the server
     if (!(await save())) {
       setMode('edit')
-      toast.error('Your latest changes are not saved to the server yet. Reconnect, then try again.')
+      if (gate.getState().expired) gate.ask()
+      else toast.error('Your latest changes are not saved to the server yet. Reconnect, then try again.')
       return
     }
     formatMutation.mutate(modelId)
@@ -382,6 +395,7 @@ function EditorSession({
             <X className="h-[18px] w-[18px]" />
           </Button>
         </header>
+        <SignedOutBar />
 
         <div className="flex-1 overflow-y-auto">
           {mode === 'compare' && original !== null ? (
@@ -464,11 +478,13 @@ const statusText: Record<SaveStatus, string> = {
   saving: 'Saving…',
   unsaved: 'Editing',
   offline: 'Offline. Kept on this device',
+  'signed-out': 'Not signed in. Kept on this device',
 }
 
 function SaveIndicator({ status, compact = false }: { status: SaveStatus; compact?: boolean }) {
+  const waits = status === 'offline' || status === 'signed-out'
   const icon =
-    status === 'offline' ? <CloudOff className="h-3.5 w-3.5" />
+    waits ? <CloudOff className="h-3.5 w-3.5" />
     : status === 'saved' ? <Check className="h-3.5 w-3.5" />
     : status === 'saving' ? <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" />
     : <span className="mx-1 h-1.5 w-1.5 rounded-full bg-current" />
@@ -477,12 +493,12 @@ function SaveIndicator({ status, compact = false }: { status: SaveStatus; compac
       role="status"
       className={cn(
         'flex shrink-0 items-center gap-1.5 text-xs',
-        status === 'offline' ? 'text-warning' : 'text-muted-foreground',
+        waits ? 'text-warning' : 'text-muted-foreground',
         !compact && 'px-1'
       )}
     >
       {!compact && icon}
-      <span className={cn(!compact && status !== 'offline' && 'hidden sm:inline')}>
+      <span className={cn(!compact && !waits && 'hidden sm:inline')}>
         {statusText[status]}
       </span>
     </span>

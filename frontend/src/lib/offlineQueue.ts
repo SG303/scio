@@ -1,7 +1,8 @@
 import { toast } from '@/components/Toaster'
-import { flashcardsApi, ApiError } from '@/services/api'
+import { flashcardsApi, ApiError, isSignedOut } from '@/services/api'
 import { isObsolete, isWaiting, type LoggedRating, type StudyList } from '@/lib/openCards'
 import { randomId } from '@/lib/randomId'
+import { gate } from '@/lib/session'
 import { withTimeLimit } from '@/lib/timeLimit'
 import type { FlashcardStudy, ReviewResponse } from '@/types'
 
@@ -60,7 +61,15 @@ function isTransientServerError(err: unknown): boolean {
  * not masked as offline mode.
  */
 export function canStartOfflineStudy(sessionCheckError: unknown, list: StudyList | null): boolean {
-  return isNetworkError(sessionCheckError) && list !== null
+  return isUnavailable(sessionCheckError) && list !== null
+}
+
+/**
+ * The server did nothing for now: no connection, or the sign-in has expired
+ * and the user chose "Later". What was done waits on this device.
+ */
+export function isUnavailable(err: unknown): boolean {
+  return isNetworkError(err) || isSignedOut(err)
 }
 
 function readJson<T>(key: string): T | null {
@@ -234,6 +243,12 @@ export function discardStuckReviews(): void {
 
 // ---------- sending ----------
 
+/** When signing out: the cards of these lists should not stay readable. */
+export function removeStudyLists(): void {
+  unstoredLists.clear()
+  keysWith(LIST_PREFIX).forEach(remove)
+}
+
 /** For a rating that is lost while its card is no longer on screen. */
 export function reportLostRating(): void {
   toast.error('A rating could not be saved. Its card keeps its old schedule.')
@@ -274,8 +289,11 @@ let lastError: unknown = null
  * rating builds on the state before), so it stops at the first network or
  * server error (5xx/429) and keeps that entry and all later ones. A server
  * error counts as an attempt; at MAX_SYNC_ATTEMPTS the automatic sync stops
- * until the user retries (force) or discards. Other HTTP errors (404 deleted
- * card, 409, 422) are permanent: the entry is dropped, and the user is told.
+ * until the user retries (force) or discards. After an expired sign-in (401)
+ * everything waits, however often it is tried; the sheet to sign in opens for a
+ * rating given right now, never for older ones sent in the background. Other
+ * HTTP errors (404 deleted card, 409, 422) are permanent: the entry is dropped,
+ * and the user is told.
  */
 async function sendWaiting(force: boolean): Promise<number> {
   lastError = null
@@ -295,6 +313,10 @@ async function sendWaiting(force: boolean): Promise<number> {
     } catch (err) {
       lastError = err
       if (isNetworkError(err)) return synced
+      if (isSignedOut(err)) {
+        if (live.has(id)) gate.remind()
+        return synced
+      }
       if (isTransientServerError(err)) {
         updateWaiting(id, { attempts: (entry.attempts ?? 0) + 1 })
         return synced

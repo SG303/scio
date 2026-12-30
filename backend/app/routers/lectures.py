@@ -240,4 +240,4 @@ async def get_lecture_image(lecture_id: int, name: str):
     if not os.path.isfile(path):
         raise HTTPException(status_code=404, detail="Image not found")
     # File names are random and never reused, so the content never changes
-    return FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=31536000, immutable"})

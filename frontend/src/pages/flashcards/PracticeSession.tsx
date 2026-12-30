@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, CheckCircle2, CloudOff, Info, Layers, Loader2, Pencil, RotateCcw, SearchX } from 'lucide-react'
+import { SignedOutBar } from '@/components/auth/SignedOutBar'
 import { Progress } from '@/components/ui/progress'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/EmptyState'
@@ -336,6 +337,7 @@ export default function PracticeSession() {
       </header>
 
       <Progress value={progress} className="h-1 rounded-none" />
+      <SignedOutBar />
       <p className="flex items-center justify-center gap-1.5 border-b bg-muted/60 px-4 py-1.5 text-center text-xs text-muted-foreground">
         <Info className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden />
         Practice mode: does not affect your schedule

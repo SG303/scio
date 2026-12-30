@@ -10,7 +10,7 @@ type SectionTab = { to: string; label: string }
  */
 export function SectionTabs({ tabs, label }: { tabs: SectionTab[]; label: string }) {
   return (
-    <nav aria-label={label} className="flex gap-1 border-b">
+    <nav aria-label={label} className="scrollbar-none flex overflow-x-auto sm:gap-1 shadow-[inset_0_-1px_var(--line)]">
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}
@@ -18,7 +18,7 @@ export function SectionTabs({ tabs, label }: { tabs: SectionTab[]; label: string
           end
           className={({ isActive }) =>
             cn(
-              '-mb-px border-b-[3px] px-2 pb-2.5 pt-1 text-[13px] sm:px-3 sm:text-sm transition-colors',
+              'whitespace-nowrap border-b-[3px] px-2 pb-2.5 pt-1 text-[13px] sm:px-3 sm:text-sm transition-colors',
               'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring rounded-t-md',
               isActive
                 ? 'border-brand font-medium text-foreground'
@@ -41,5 +41,6 @@ export const subjectTabs: SectionTab[] = [
 export const settingsTabs: SectionTab[] = [
   { to: '/settings', label: 'AI models' },
   { to: '/settings/providers', label: 'AI providers' },
-  { to: '/settings/templates', label: 'Test templates' },
+  { to: '/settings/templates', label: 'Templates' },
+  { to: '/settings/account', label: 'Account' },
 ]
