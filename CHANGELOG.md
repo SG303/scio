@@ -6,6 +6,8 @@ and uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [v0.22.0] - 2026-12-30
+
 ### Added
 
 - API keys for other programs under Settings → Account, for example for life-hub
