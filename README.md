@@ -37,10 +37,11 @@ Your AI Learning Hub. Upload study materials, generate practice tests, create fl
 ## Features
 
 - 📚 **Document Management** - Upload PDFs, DOCX, TXT, or paste text directly
-- 🤖 **Multiple AI Models** - Choose from GPT-6.1, Claude, Gemini and more via OpenRouter
+- 🤖 **Multiple AI Models** - Choose from GPT-6.1, Claude, Gemini and more via OpenRouter, or use your Claude or ChatGPT subscription
 - 📝 **Practice Tests** - Generate customizable tests with AI-powered questions
 - 🎴 **Flashcards** - Create and study flashcards with spaced repetition; study everything that is due at once, one deck, or several decks together; practice one or more decks before an exam without changing your schedule; cards you keep forgetting are marked as difficult; next to the answer, ask the AI to explain the answer from your deck material and chat about it, or fix the card on the spot
 - 📁 **Subject Organization** - Organize your learning materials by subject
+- ✏️ **Lecture Notes** - Take notes per subject, let the AI tidy them up, and create tests and flashcards from them
 - 📊 **Progress Tracking** - Track your learning progress and performance
 - 🌍 **German and English** - Chosen per device
 - 🌗 **Light/Dark Theme** - Follows your system setting, or always light or dark on this device
@@ -52,7 +53,8 @@ Your AI Learning Hub. Upload study materials, generate practice tests, create fl
 ### Prerequisites
 
 - Docker and Docker Compose
-- OpenRouter API key ([Get one here](https://openrouter.ai/keys))
+- For AI generation: an OpenRouter API key ([Get one here](https://openrouter.ai/keys)), or a Claude or
+  ChatGPT subscription (connected in the app under **Settings → AI providers**)
 
 ### 1. Clone and Configure
 
@@ -70,7 +72,7 @@ mkdir -p claude
 # Create environment file
 cp env.example .env
 
-# Edit .env and add your OpenRouter API key
+# Edit .env: add your OpenRouter API key, or leave it empty and set up AI in the app
 nano .env
 ```
 
@@ -109,7 +111,7 @@ Supported formats: PDF, DOCX, TXT, Markdown
 
 ### 2. Configure AI Models
 
-Go to **AI Models** to enable/disable models or add new ones. Default models include:
+Go to **Settings → AI models** to enable/disable models or add new ones. Default models include:
 - GPT-6.1 Sol
 - Claude Sonnet 5.5
 - Gemini 3.8 Flash
@@ -118,11 +120,11 @@ Go to **AI Models** to enable/disable models or add new ones. Default models inc
 
 ### 3. Create a Test
 
-Click **Create Test** and:
+Click **+** on the Dashboard and choose **New practice test**, then:
 1. Select which documents to use as context
 2. Choose the AI model
-3. Set number of questions (1-100, default 10)
-4. Set number of choices (2-10, default 4)
+3. Set number of questions (5-60, default 10)
+4. Set number of choices (3-6, default 4)
 5. Generate!
 
 You'll see live progress while the AI generates; you can cancel long-running generations.
@@ -177,7 +179,7 @@ Other programs never get your password, but a key each. Create it under **Settin
 API keys** and copy it right away: it is shown only once, and Scio stores
 only its hash. You see when each key was last used and can revoke it with immediate effect.
 
-A key can only read, and only this:
+The Obsidian plugin needs a key from its version 0.2.0 on. A key can only read, and only this:
 
 | Address | What | Used by |
 |---------|------|---------|
@@ -208,11 +210,14 @@ keys that were revoked since.
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `OPENROUTER_API_KEY` | Your OpenRouter API key (only needed for AI generation) | Yes |
+| `OPENROUTER_API_KEY` | Your OpenRouter API key (only needed for AI generation). A key saved under **Settings → AI providers** takes priority. | No |
 | `DEBUG` | Enable debug mode (default: false) | No |
-| `APP_NAME` | App display name (default: "Scio") | No |
+| `APP_NAME` | Title in the API description (default: "Scio") | No |
 | `TZ` | Time zone for study days, e.g. `Europe/Berlin`. A study day runs from 04:00 to 04:00 local time: cards due "tomorrow", the daily new-card limit and the streak follow it. Without `TZ` (or with an unknown name) study days run in UTC, even on a dev host set to local time. | No |
 | `BACKUP_DIR` | Folder for the daily database backups, e.g. a mounted folder on another device (default: `backups` next to the database). See [Backups](#backups). | No |
+
+With Docker, `.env` only passes `OPENROUTER_API_KEY` on to Scio. Set the other variables under
+`environment:` in `docker-compose.yml`, then run `docker compose up -d`.
 
 ### Data Persistence
 
@@ -359,10 +364,16 @@ scio/
 | `/api/documents/{id}` | GET, PUT, DELETE | Get / update / delete a document |
 | `/api/documents/upload` | POST | Upload a document file (PDF, DOCX, TXT, MD) |
 | `/api/models` | GET, POST | List / create AI models (`?enabled_only=true`) |
-| `/api/models/{id}` | GET, PUT, DELETE | Get / update / delete an AI model (delete refused with 409 while still referenced by a config, deck or subject) |
+| `/api/models/{id}` | GET, PUT, DELETE | Get / update / delete an AI model (delete refused with 409 while still referenced by a config, deck or subject, or as the default model) |
+| `/api/documents/{id}/chapters/detect` | POST | Find the chapters of a book |
+| `/api/documents/{id}/chapters` | POST | Split a document into chapters |
+| `/api/providers/openrouter` | GET, PUT, DELETE | Show, save and remove the OpenRouter key |
+| `/api/providers/claude`, `/api/providers/claude/…` | GET, POST | Claude subscription: status, install, sign in and out, usage |
+| `/api/providers/chatgpt`, `/api/providers/chatgpt/…` | GET, POST | ChatGPT subscription: status, sign in and out |
 | `/api/settings` | GET, PUT | Get / update app settings |
 | `/api/settings/backups` | GET, POST | List database backups / create a backup now |
 | `/api/tests/configs` | GET, POST | List / create test configs |
+| `/api/tests/configs/{id}` | PATCH, DELETE | Update / delete a config |
 | `/api/tests/configs/{id}/scores` | GET | Score history for a config |
 | `/api/tests/templates` | GET | List test templates |
 | `/api/tests/templates/{id}` | GET, PUT, DELETE | Get / update / delete a template |
@@ -400,7 +411,11 @@ scio/
 | `/api/flashcards/streak` | GET | Study streak and daily goal |
 | `/api/flashcards/from-test/{test_id}` | POST | Create a flashcard deck from a test |
 | `/api/subjects` | GET, POST | List / create subjects |
-| `/api/subjects/{id}` | GET, PUT, DELETE | Get / update / delete a subject; by default its test configs and decks are only unlinked, with `?cascade=true` they are deleted with it |
+| `/api/subjects/{id}` | GET, PUT, DELETE | Get / update / delete a subject; by default its test configs and decks are only unlinked, with `?cascade=true` they are deleted with it (refused with 409 while it has lecture notes) |
+| `/api/subjects/{id}/lectures` | GET, POST | List / create lecture notes |
+| `/api/lectures/{id}` | GET, PATCH, DELETE | Get / update / delete lecture notes |
+| `/api/lectures/{id}/format` | POST | Let the AI format lecture notes |
+| `/api/lectures/{id}/images`, `/api/lectures/{id}/images/{name}` | POST, GET | Add / get pictures of lecture notes |
 | `/api/subjects/{id}/generate-test` | POST | Generate a test for a subject |
 | `/api/subjects/{id}/generate-flashcards` | POST | Generate flashcards for a subject |
 | `/api/subjects/{id}/test-configs/{config_id}/add-questions` | POST | Add AI questions to an existing test |
@@ -412,7 +427,7 @@ scio/
 
 - **Backend**: FastAPI, SQLAlchemy, SQLite, aiosqlite
 - **Frontend**: React 19, TypeScript, Tailwind CSS 4, TanStack Query
-- **AI**: OpenRouter API (access to multiple LLM providers)
+- **AI**: OpenRouter API (access to multiple LLM providers), or a Claude or ChatGPT subscription
 - **Theming**: Shared design tokens (`frontend/src/tokens.css`), light and dark; the choice is stored in localStorage (`scio-theme`)
 - **Container**: Docker with multi-stage build
 
@@ -428,7 +443,8 @@ cannot write to (see [Running without root](#running-without-root)) or a full di
 before an update.
 
 ### "OpenRouter API key is not configured"
-Make sure your `.env` file contains a valid `OPENROUTER_API_KEY`.
+Save a key under **Settings → AI providers**, or make sure your `.env` file contains a valid
+`OPENROUTER_API_KEY`.
 
 ### "Failed to generate test"
 - Check your OpenRouter API key has credits
