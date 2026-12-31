@@ -9,6 +9,7 @@ the browser in, and POST /e2e/auth to end that. Uses no API key and reads no
 Usage (from frontend/): uv run --project ../backend python ../backend/tests/e2e_server.py PORT
 """
 
+import contextlib
 import os
 import sys
 import tempfile
@@ -408,6 +409,10 @@ def build_app():
 if __name__ == "__main__":
     import uvicorn
 
-    with tempfile.TemporaryDirectory(prefix="scio-e2e-") as directory:
+    # Playwright stops the server with SIGINT (see playwright.config.ts)
+    with (
+        contextlib.suppress(KeyboardInterrupt),
+        tempfile.TemporaryDirectory(prefix="scio-e2e-") as directory,
+    ):
         isolate(directory)
         uvicorn.run(build_app(), host="127.0.0.1", port=int(sys.argv[1]), log_level="warning")

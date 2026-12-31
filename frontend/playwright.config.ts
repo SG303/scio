@@ -54,6 +54,10 @@ export default defineConfig({
       url: `http://127.0.0.1:${port}/api/health`,
       reuseExistingServer: false,
       timeout: 120_000,
+      // Without this, Playwright sends SIGKILL and the server cannot remove its
+      // temporary directory. SIGINT, because uvicorn raises the signal again
+      // after shutting down: SIGTERM would end Python before the cleanup.
+      gracefulShutdown: { signal: 'SIGINT' as const, timeout: 10_000 },
     }
   }),
 })
